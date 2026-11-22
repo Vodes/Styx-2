@@ -8,7 +8,6 @@ import io.ktor.http.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import moe.styx.common.compose.http.Endpoints
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.MpvPreferences
@@ -21,18 +20,30 @@ import moe.styx.logic.Files
 import net.lingala.zip4j.ZipFile
 import java.io.File
 
-fun generateNewConfig() {
-    val pref = MpvPreferences.getOrDefault()
-    val baseConfig = File(Files.getMpvConfDir(), "base.conf")
+fun generateNewConfig(
+    mpvConfDir: File = Files.getMpvConfDir(),
+    appDir: File = Files.getAppDir(),
+    pref: MpvPreferences = MpvPreferences.getOrDefault()
+) {
+    generateMpvConfig(mpvConfDir, appDir, pref)
+    generateInputConfig(mpvConfDir, appDir)
+}
+
+fun generateMpvConfig(
+    mpvConfDir: File = Files.getMpvConfDir(),
+    appDir: File = Files.getAppDir(),
+    pref: MpvPreferences = MpvPreferences.getOrDefault()
+) {
+    val baseConfig = File(mpvConfDir, "base.conf")
     if (!baseConfig.exists())
         return
 
-    val dynamics = File(Files.getMpvConfDir(), "dynamic-profiles")
+    val dynamics = File(mpvConfDir, "dynamic-profiles")
     val profiles = File(dynamics, "quality.conf")
     val downmix = File(dynamics, "downmix.conf")
     val oversample = File(dynamics, "oversample-interpolate.conf")
-    val customConf = File(Files.getAppDir(), "custom-mpv.conf")
-    val customStr = if (customConf.exists()) "## Custom conf file\n\n${customConf.readText().trim()}\n\n## End" else "\n\n##End"
+    val customConf = File(appDir, "custom-mpv.conf")
+    val customText = if (customConf.exists()) customConf.readText().trim() else ""
     val gpuAPI = if (pref.gpuAPI eqI "auto") {
         if (System.getProperty("os.name").contains("win", true))
             "d3d11"
@@ -40,27 +51,68 @@ fun generateNewConfig() {
             "vulkan"
     } else pref.gpuAPI
 
-    val newConfig = """
-## This file is AUTO GENERATED - Changing anything here won't last.
-${baseConfig.readText().trim()}
-        
-## Styx User Settings
+    val newConfig = buildString {
+        appendLine("## This file is AUTO GENERATED - Changing anything here won't last.")
+        appendLine(baseConfig.readText().trim())
+        appendLine()
+        appendLine("## Styx User Settings")
+        appendLine()
+        appendLine(if (pref.deband) "deband=yes" else "deband=no")
+        appendLine("deband-iterations=${pref.debandIterations}")
+        appendLine("vo=${pref.videoOutputDriver}")
+        appendLine("gpu-api=$gpuAPI")
+        appendLine("hwdec=${if (pref.hwDecoding) "auto-safe" else "no"}")
+        appendLine("dither-depth=${if (pref.dither10bit) "10" else "8"}")
+        if (customText.isNotEmpty()) {
+            appendLine()
+            appendLine("## Custom conf file")
+            appendLine()
+            appendLine(customText)
+            appendLine()
+            appendLine("## End")
+        }
+        if (pref.oversampleInterpol && oversample.exists()) {
+            appendLine()
+            appendLine(oversample.readText().trim())
+        }
+        if (pref.customDownmix && downmix.exists()) {
+            appendLine()
+            appendLine(downmix.readText().trim())
+        }
+        if (profiles.exists()) {
+            appendLine()
+            appendLine(profiles.readText().trim())
+        }
+    }
 
-${if (pref.deband) "deband=yes" else "deband=no"}
-deband-iterations=${pref.debandIterations}
-vo=${pref.videoOutputDriver}
-gpu-api=$gpuAPI
-hwdec=${if (pref.hwDecoding) "auto-safe" else "no"}
-dither-depth=${if (pref.dither10bit) "10" else "8"}
-        
-$customStr
-        
-${if (pref.oversampleInterpol) "${oversample.readText()}\n" else ""}
-${if (pref.customDownmix) "${downmix.readText()}\n" else ""}
-${profiles.readText()}
-    """.trimIndent()
+    File(mpvConfDir, "mpv.conf").writeText(newConfig)
+}
 
-    File(Files.getMpvConfDir(), "mpv.conf").writeText(newConfig)
+fun generateInputConfig(
+    mpvConfDir: File = Files.getMpvConfDir(),
+    appDir: File = Files.getAppDir()
+) {
+    val baseInput = File(mpvConfDir, "input_base.conf")
+    if (!baseInput.exists())
+        return
+
+    val customInput = File(appDir, "custom-input.conf")
+    val customText = if (customInput.exists()) customInput.readText().trim() else ""
+
+    val newInputConfig = buildString {
+        appendLine("## This file is AUTO GENERATED - Changing anything here won't last.")
+        appendLine(baseInput.readText().trim())
+        if (customText.isNotEmpty()) {
+            appendLine()
+            appendLine("## Custom input conf file")
+            appendLine()
+            appendLine(customText)
+            appendLine()
+            appendLine("## End")
+        }
+    }
+
+    File(mpvConfDir, "input.conf").writeText(newInputConfig)
 }
 
 object MpvUtils {
@@ -71,41 +123,61 @@ object MpvUtils {
             return
         launchGlobal {
             delay(8000)
-            val response = httpClient.get(Endpoints.MPV.url())
+            val response = runCatching { httpClient.get(Endpoints.MPV.url()) }.getOrElse {
+                Log.w("MpvUtils::checkVersionAndDownload", it) { "Failed to check for mpv version." }
+                return@launchGlobal
+            }
 
             if (!response.status.isSuccess()) {
                 Log.w("MpvUtils::checkVersionAndDownload") { "Failed to check for mpv version." }
                 return@launchGlobal
             }
-            isMpvDownloading = true
+
             val version = response.bodyAsText().trim()
-            if (settings["mpv-version", "None"].trim() eqI version && Files.getMpvDir().exists() && Files.getMpvConfDir().exists()) {
+            val confDir = Files.getMpvConfDir()
+            val hasValidBundle = Files.getMpvDir().exists() &&
+                confDir.exists() &&
+                File(confDir, "base.conf").exists() &&
+                File(confDir, "input_base.conf").exists()
+
+            if (settings["mpv-version", "None"].trim() eqI version && hasValidBundle) {
+                if (!File(confDir, "mpv.conf").exists() || !File(confDir, "input.conf").exists()) {
+                    generateNewConfig()
+                }
                 Log.i { "mpv version is up-to-date." }
-                isMpvDownloading = false
                 return@launchGlobal
             }
 
+            isMpvDownloading = true
             val temp = File(Files.getAppDir(), "temp.zip")
             if (temp.exists())
                 temp.delete()
 
-            launch {
+            try {
                 Log.i { "Downloading latest mpv bundle" }
 
                 val downloadResp = httpClient.get(Endpoints.MPV_DOWNLOAD.url())
-                if (Files.getMpvDir().exists() && downloadResp.status.isSuccess())
-                    Files.getMpvDir().deleteRecursively()
+                if (!downloadResp.status.isSuccess()) {
+                    Log.w("MpvUtils Downloader") { "Failed to download latest mpv bundle: ${downloadResp.status}" }
+                    return@launchGlobal
+                }
                 val openChannel = downloadResp.bodyAsChannel()
                 openChannel.copyAndClose(temp.writeChannel())
                 delay(500)
 
                 runCatching {
+                    if (Files.getMpvDir().exists())
+                        Files.getMpvDir().deleteRecursively()
                     ZipFile(temp).extractAll(Files.getMpvDir().absolutePath)
                     settings["mpv-version"] = version
-                    temp.delete()
                     generateNewConfig()
-                    isMpvDownloading = false
                 }.onFailure { Log.e("MpvUtils Downloader", it) { "Failed to extract downloaded file!" } }
+            } catch (e: Exception) {
+                Log.e("MpvUtils Downloader", e) { "Failed to download latest mpv bundle!" }
+            } finally {
+                if (temp.exists())
+                    temp.delete()
+                isMpvDownloading = false
             }
         }
     }

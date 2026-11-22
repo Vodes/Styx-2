@@ -126,8 +126,8 @@ class MpvInstance {
                 }
             }
         }.getOrNull()
-        commands.add("-slang=${pref.getSlangArg(mediaPrefs)}")
-        commands.add("-alang=${pref.getAlangArg(mediaPrefs)}")
+        commands.add("--slang=${pref.getSlangArg(mediaPrefs)}")
+        commands.add("--alang=${pref.getAlangArg(mediaPrefs)}")
         if (useConfigRegardless || !systemMpv) {
             commands.add("--config-dir=${Files.getMpvConfDir().absolutePath}")
             commands.add("--profile=${pref.getPlatformProfile()}")

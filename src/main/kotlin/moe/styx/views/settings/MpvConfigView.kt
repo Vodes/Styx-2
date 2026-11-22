@@ -46,10 +46,17 @@ class MpvConfigView : Screen {
                             
                             H           Toggle debanding on the fly.
                             
+                            G           Cycle upscaling shaders (ArtCNN / NNEDI3 / off).
+                            
+                            K           Cycle subtitle override mode.
+                            
+                            L           Toggle video looping.
+                            
                             You can also step frame by frame with SHIFT + Arrow Keys.
                             
-                            You can also create a custom config that will be persisted through mpv updates by creating a file at:
+                            You can also create custom configs that will be persisted through mpv updates by creating files at:
                             ${File(Files.getAppDir(), "custom-mpv.conf").absolutePath}
+                            ${File(Files.getAppDir(), "custom-input.conf").absolutePath}
                             """.trimIndent(),
                                 modifier = Modifier.padding(8.dp, 4.dp),
                                 style = MaterialTheme.typography.bodyMedium
