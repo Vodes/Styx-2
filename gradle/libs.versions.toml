@@ -1,7 +1,7 @@
 [versions]
-kotlin = "2.3.20"
-compose = "1.10.3"
-styx-common-compose = "0.4.0"
+kotlin = "2.4.21"
+compose = "1.12.2"
+styx-common-compose = "0.6.0"
 buildconfig = "5.6.2"
 slf4j-simple = "2.0.17"
 kdiscord-ipc = "0.2.5"
@@ -9,6 +9,7 @@ junix = "2.10.1"
 zip4j = "2.11.5"
 coroutines = "1.10.2"
 hot-reload = "1.0.0"
+dotenv = "1.1.3"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
@@ -17,6 +18,7 @@ compose = { id = "org.jetbrains.compose", version.ref = "compose" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose-hot-reload = { id = "org.jetbrains.compose.hot-reload", version.ref = "hot-reload" }
 buildconfig = { id = "com.github.gmazzo.buildconfig", version.ref = "buildconfig" }
+dotenv = { id = "io.github.klahap.dotenv", version.ref = "dotenv" }
 
 [libraries]
 zip4j = { module = "net.lingala.zip4j:zip4j", version.ref = "zip4j" }
@@ -24,4 +26,4 @@ kdiscord-ipc = { module = "com.github.caoimhebyrne:KDiscordIPC", version.ref = "
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j-simple" }
 junixsocket = { module = "com.kohlschutter.junixsocket:junixsocket-core", version.ref = "junix" }
 coroutines-core-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
-styx-common-compose = { module = "moe.styx:styx-common-compose-jvm", version.ref = "styx-common-compose" }
+styx-common-compose = { module = "moe.styx:styx-common-compose", version.ref = "styx-common-compose" }

@@ -1,6 +1,9 @@
+import io.github.klahap.dotenv.DotEnvBuilder
+import org.gradle.process.ExecOperations
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.compose.compiler.gradle.ComposeFeatureFlag
 import java.nio.file.Paths
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -9,6 +12,7 @@ plugins {
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.buildconfig)
     alias(libs.plugins.compose.hot.reload)
+    alias(libs.plugins.dotenv)
 }
 
 group = "moe.styx"
@@ -23,7 +27,7 @@ repositories {
     mavenCentral()
     mavenLocal()
     maven("https://jitpack.io")
-    maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
+    maven("https://packages.jetbrains.team/maven/p/cmp/dev")
     maven("https://repo.styx.moe/releases")
     maven("https://repo.styx.moe/snapshots")
 }
@@ -107,14 +111,19 @@ composeCompiler {
     featureFlags.add(ComposeFeatureFlag.OptimizeNonSkippingGroups)
 }
 
+val envVars = DotEnvBuilder.dotEnv {
+    addSystemEnv()
+    addFileIfExists("$rootDir/.env")
+}
+
 buildConfig {
-    val siteURL = System.getenv("STYX_SITEURL")
+    val siteURL = envVars.getOrThrow("STYX_SITEURL")
     buildConfigField("APP_NAME", project.name)
     buildConfigField("APP_VERSION", provider { "${project.version}" })
-    buildConfigField("APP_SECRET", System.getenv("STYX_SECRET"))
-    buildConfigField("BASE_URL", System.getenv("STYX_BASEURL")) // Example: https://api.company.com
+    buildConfigField("APP_SECRET", envVars.getOrThrow("STYX_SECRET"))
+    buildConfigField("BASE_URL", envVars.getOrThrow("STYX_BASEURL")) // Example: https://api.company.com
     buildConfigField("SITE_URL", siteURL) // Example: https://company.com
-    buildConfigField("IMAGE_URL", System.getenv("STYX_IMAGEURL")) // Example: https://images.company.com
+    buildConfigField("IMAGE_URL", envVars.getOrThrow("STYX_IMAGEURL")) // Example: https://images.company.com
     buildConfigField("SITE", siteURL.split("https://").getOrElse(1) { siteURL })
     buildConfigField("BUILD_TIME", (System.currentTimeMillis() / 1000))
     buildConfigField("VERSION_CHECK_URL", "https://api.github.com/repos/Vodes/Styx-2/tags")
@@ -134,7 +143,12 @@ val cleanupScriptFile by lazy { File(projectDir, "cleanup.sh") }
 val buildDir by lazy { File(projectDir, "build") }
 val installerOutDir by lazy { Paths.get(buildDir.absolutePath, "compose", "binaries", "installers").toFile().also { it.mkdirs() } }
 
+interface PackagingExecOperations {
+    @get:Inject val execOperations: ExecOperations
+}
+
 tasks.register("packageLinuxInstallers") {
+    val execOperations = objects.newInstance<PackagingExecOperations>().execOperations
     dependsOn("packageReleaseUberJarForCurrentOS")
     doLast {
         val uberJar = Paths.get(buildDir.absolutePath, "compose", "jars").toFile().walkTopDown().find {
@@ -147,7 +161,7 @@ tasks.register("packageLinuxInstallers") {
         icon.copyTo(File(portableDir, "icon.png"), overwrite = true)
         val jlinkExe =
             getExecutableFromPath("jlink") ?: throw Exception("Please install jlink! It should be in some jdk development package on your distro.")
-        exec {
+        execOperations.exec {
             executable = jlinkExe.absolutePath
             args = listOf(
                 "--add-modules",
@@ -165,7 +179,7 @@ tasks.register("packageLinuxInstallers") {
         createNecessaryInstallerFiles()
         val types = listOf("rpm", "deb", "pacman")
         types.forEach {
-            exec {
+            execOperations.exec {
                 executable = fpmExe.absolutePath
                 args(*getFpmArgs(it, "x86_64", portableDir))
             }
@@ -199,7 +213,7 @@ fun getFpmArgs(type: String, architecture: String, appImageDir: File): Array<Str
         "--vendor",
         "Vodes & Styx contributors",
         "--url",
-        System.getenv("STYX_SITEURL"),
+        envVars.getOrThrow("STYX_SITEURL"),
         "${appImageDir.absolutePath}/.=/opt/$optName",
         "${desktopFile.absolutePath}=/usr/share/applications/"
     )

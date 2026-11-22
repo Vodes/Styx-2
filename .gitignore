@@ -44,3 +44,10 @@ bin/
 ### Mac OS ###
 .DS_Store
 /.idea
+
+### Other stuff ###
+.env
+!.env.example
+AGENTS.md
+/.kotlin
+/context

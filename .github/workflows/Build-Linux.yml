@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     env:
       STYX_BASEURL: ${{ secrets.STYX_BASEURL }}
       STYX_IMAGEURL: ${{ secrets.STYX_IMAGEURL }}
@@ -17,13 +17,16 @@ jobs:
       STYX_APP_GUID: ${{ secrets.STYX_APP_GUID }}
       STYX_SECRET: ${{ secrets.STYX_SECRET }}
       STYX_DISCORDCLIENT: ${{ secrets.STYX_DISCORDCLIENT }}
+      U2C_SCRIPT: https://raw.githubusercontent.com/9001/copyparty/refs/heads/hovudstraum/bin/u2c.py
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+      - name: "Setup uv"
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: "Setup JDK"
         id: java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: "jetbrains"
           java-version: "21"
@@ -32,7 +35,6 @@ jobs:
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
-          bundler-cache: true
       - name: Install fpm and bsdtar
         run: |
           gem install fpm
@@ -46,25 +48,21 @@ jobs:
       - name: "Print and save sha384 for binaries"
         run: find ./build/compose -type f \( -iname Styx\*linux\*.jar -o -iname \*.deb -o -iname \*.rpm -o -iname \*.pkg.tar.zst \) -exec shasum -a 384 {} \; | tee checksums.sha384
       - name: "Upload checksum file"
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: checksums.sha384
           path: checksums.sha384
-      - name: "Upload installers to (s)FTP"
-        uses: "wangyucode/sftp-upload-action@v3"
-        with:
-          host: ${{ secrets.FTP_HOST }}
-          port: ${{ secrets.FTP_PORT }}
-          username: ${{ secrets.FTP_USER }}
-          password: ${{ secrets.FTP_PASS }}
-          localDir: "./build/compose/binaries/installers/"
-          remoteDir: "/${{ inputs.version }}/linux/binaries/"
-      - name: "Upload jars to (s)FTP"
-        uses: "wangyucode/sftp-upload-action@v3"
-        with:
-          host: ${{ secrets.FTP_HOST }}
-          port: ${{ secrets.FTP_PORT }}
-          username: ${{ secrets.FTP_USER }}
-          password: ${{ secrets.FTP_PASS }}
-          localDir: "./build/compose/jars/"
-          remoteDir: "/${{ inputs.version }}/linux/jars/"
+      - name: "Upload installers to copyparty"
+        env:
+          U2C_PW: ${{ secrets.COPYPARTY_PASS }}
+          COPYPARTY_ROOT: ${{ secrets.COPYPARTY_STYX_ROOT }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          uv run -p 3.12 "$U2C_SCRIPT" "$COPYPARTY_ROOT/builds/$RELEASE_VERSION/linux/binaries" "./build/compose/binaries/installers/"
+      - name: "Upload jars to copyparty"
+        env:
+          U2C_PW: ${{ secrets.COPYPARTY_PASS }}
+          COPYPARTY_ROOT: ${{ secrets.COPYPARTY_STYX_ROOT }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          uv run -p 3.12 "$U2C_SCRIPT" "$COPYPARTY_ROOT/builds/$RELEASE_VERSION/linux/jars" "./build/compose/jars/"

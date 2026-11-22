@@ -10,7 +10,14 @@
 -keep class org.jetbrains.skia.** { *; }
 -keep class org.jetbrains.skiko.** { *; }
 -keep class org.newsclub.** { *; }
--keep class com.github.luben.** { *; }
+-keep class com.squareup.zstd.ZstdCompressor {
+    int inputBytesProcessed;
+    int outputBytesProcessed;
+}
+-keep class com.squareup.zstd.ZstdDecompressor {
+    int inputBytesProcessed;
+    int outputBytesProcessed;
+}
 
 -assumenosideeffects public class androidx.compose.runtime.ComposerKt {
     void sourceInformation(androidx.compose.runtime.Composer,java.lang.String);

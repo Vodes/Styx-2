@@ -21,12 +21,12 @@ jobs:
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: "Setup uv"
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: "Setup JDK"
         id: java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: "jetbrains"
           java-version: "21"
@@ -37,7 +37,7 @@ jobs:
         run: ./gradlew.bat packageReleaseMsi
       - name: "Build Uber jar"
         env:
-          JAVA_HOME: ${{ steps.setup-java.outputs.path }}
+          JAVA_HOME: ${{ steps.java.outputs.path }}
         run: ./gradlew.bat packageReleaseUberJarForCurrentOS
       - name: "Print and save sha384 for binaries"
         shell: pwsh
@@ -47,14 +47,22 @@ jobs:
               "$($hash.Hash) $($_.Name)"
           } | Tee-Object -FilePath checksums.sha384
       - name: "Upload checksum file"
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: checksums.sha384
           path: checksums.sha384
       - name: "Upload binaries to copyparty"
+        env:
+          U2C_PW: ${{ secrets.COPYPARTY_PASS }}
+          COPYPARTY_ROOT: ${{ secrets.COPYPARTY_STYX_ROOT }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          uv run -p 3.12 ${{ env.U2C_SCRIPT }} -a ${{ secrets.COPYPARTY_PASS }} "${{ secrets.COPYPARTY_STYX_ROOT }}/builds/${{ inputs.version }}/win/binaries" "./build/compose/binaries/main-release/"
+          uv run -p 3.12 "$env:U2C_SCRIPT" "$env:COPYPARTY_ROOT/builds/$env:RELEASE_VERSION/win/binaries" "./build/compose/binaries/main-release/"
 
       - name: "Upload jars to copyparty"
+        env:
+          U2C_PW: ${{ secrets.COPYPARTY_PASS }}
+          COPYPARTY_ROOT: ${{ secrets.COPYPARTY_STYX_ROOT }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          uv run -p 3.12 ${{ env.U2C_SCRIPT }} -a ${{ secrets.COPYPARTY_PASS }} "${{ secrets.COPYPARTY_STYX_ROOT }}/builds/${{ inputs.version }}/win/jars" "./build/compose/jars/"
+          uv run -p 3.12 "$env:U2C_SCRIPT" "$env:COPYPARTY_ROOT/builds/$env:RELEASE_VERSION/win/jars" "./build/compose/jars/"

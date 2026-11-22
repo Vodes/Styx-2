@@ -2,7 +2,7 @@ pluginManagement {
     repositories {
         google()
         gradlePluginPortal()
-        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
+        maven("https://packages.jetbrains.team/maven/p/cmp/dev")
     }
 }
 plugins {
@@ -14,7 +14,7 @@ val localCommonCompose = file("../Styx-Common-Compose")
 if (localCommonCompose.isDirectory) {
     includeBuild(localCommonCompose) {
         dependencySubstitution {
-            substitute(module("moe.styx:styx-common-compose-jvm"))
+            substitute(module("moe.styx:styx-common-compose"))
                 .using(project(":styx-common-compose"))
         }
     }
