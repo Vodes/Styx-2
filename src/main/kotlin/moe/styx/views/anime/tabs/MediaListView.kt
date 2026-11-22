@@ -5,10 +5,10 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.runtime.*
-import cafe.adriel.voyager.core.model.rememberNavigatorScreenModel
-import cafe.adriel.voyager.core.screen.ScreenKey
-import cafe.adriel.voyager.navigator.tab.Tab
-import cafe.adriel.voyager.navigator.tab.TabOptions
+import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
+import moe.styx.common.compose.navigation.ScreenKey
+import moe.styx.common.compose.navigation.Tab
+import moe.styx.common.compose.navigation.TabOptions
 import com.russhwolf.settings.get
 import kotlinx.coroutines.runBlocking
 import moe.styx.common.compose.components.search.MediaSearch

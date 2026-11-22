@@ -8,7 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import cafe.adriel.voyager.core.screen.Screen
+import moe.styx.common.compose.navigation.Screen
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
 import moe.styx.common.compose.components.AppShapes

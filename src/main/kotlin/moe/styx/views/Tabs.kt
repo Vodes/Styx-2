@@ -6,7 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import cafe.adriel.voyager.navigator.tab.Tab
+import moe.styx.common.compose.navigation.Tab
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import moe.styx.common.compose.components.search.MediaSearch

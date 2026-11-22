@@ -14,8 +14,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
-import cafe.adriel.voyager.navigator.Navigator
-import cafe.adriel.voyager.transitions.SlideTransition
+import moe.styx.common.compose.navigation.Navigator
+import moe.styx.common.compose.navigation.StyxCurrentScreen
 import com.dokar.sonner.ToastWidthPolicy
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
@@ -165,8 +165,8 @@ fun main(args: Array<String>) = application {
                                     popCalled = false
                                 }
                             }
-                            SlideTransition(
-                                navigator, animationSpec = spring(
+                            StyxCurrentScreen(
+                                navigator, slideAnimationSpec = spring(
                                     stiffness = Spring.StiffnessMedium,
                                     visibilityThreshold = IntOffset.VisibilityThreshold
                                 )

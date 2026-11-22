@@ -6,7 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import cafe.adriel.voyager.core.screen.Screen
+import moe.styx.common.compose.navigation.Screen
 import com.dokar.sonner.*
 import kotlinx.coroutines.delay
 import moe.styx.Styx_2.BuildConfig

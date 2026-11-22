@@ -12,14 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
-import cafe.adriel.voyager.core.model.rememberNavigatorScreenModel
-import cafe.adriel.voyager.core.model.rememberScreenModel
-import cafe.adriel.voyager.core.model.screenModelScope
-import cafe.adriel.voyager.core.screen.Screen
-import cafe.adriel.voyager.navigator.tab.*
+import moe.styx.common.compose.navigation.*
 import com.dokar.sonner.TextToastAction
 import com.dokar.sonner.Toast
 import com.dokar.sonner.ToasterDefaults
+import com.russhwolf.settings.get
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import moe.styx.Main
@@ -30,6 +27,7 @@ import moe.styx.common.compose.components.layout.MainScaffold
 import moe.styx.common.compose.components.misc.OnlineUsersIcon
 import moe.styx.common.compose.files.Storage
 import moe.styx.common.compose.http.login
+import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.LocalToaster
 import moe.styx.common.compose.utils.ServerStatus
@@ -53,17 +51,18 @@ class AnimeOverview() : Screen {
 
         val nav = LocalGlobalNavigator.current
 
-        if (overviewSm.isOutdated == true) {
-            nav.replaceAll(OutdatedView())
+        LaunchedEffectWhenCurrentScreen(overviewSm.versionState, overviewSm.isLoggedIn, ServerStatus.lastKnown) {
+            if (overviewSm.isLoggedIn == false && ServerStatus.lastKnown == ServerStatus.UNAUTHORIZED) {
+                nav.replaceAll(LoginView())
+            } else if (overviewSm.versionState?.shouldForceUpdate() == true) {
+                nav.replaceAll(OutdatedView())
+            }
         }
 
-        if (overviewSm.isLoggedIn == false && ServerStatus.lastKnown == ServerStatus.UNAUTHORIZED) {
-            nav.replaceAll(LoginView())
-        }
-
-        LaunchedEffect(overviewSm.availablePreRelease) {
-            val ver = overviewSm.availablePreRelease
-            if (!ver.isNullOrBlank()) {
+        LaunchedEffect(overviewSm.versionState) {
+            val versionState = overviewSm.versionState
+            val ver = versionState?.latestPreRelease?.toString()
+            if (!ver.isNullOrBlank() && versionState.shouldShowToast() && settings["check-for-pre-release", true]) {
                 toaster.show(
                     Toast(
                         "New Pre-Release version available: $ver",
@@ -73,7 +72,7 @@ class AnimeOverview() : Screen {
                         duration = ToasterDefaults.DurationLong
                     )
                 )
-                overviewSm.availablePreRelease = null
+                versionState.toastShown = true
             }
         }
 
