@@ -5,16 +5,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
 import moe.styx.Styx_2.BuildConfig
 import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.misc.Toggles
 import moe.styx.common.compose.components.tracking.common.TrackingConnectionIndicator
+import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.openURI
@@ -24,12 +24,14 @@ import moe.styx.common.compose.viewmodels.MainDataViewModel
 fun TrackingSettings() {
     val nav = LocalGlobalNavigator.current
     val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
+    var autoSync by remember { mutableStateOf(settings["auto-sync", false]) }
     Column(Modifier.fillMaxWidth()) {
         Toggles.ContainerSwitch(
             "Auto-Sync",
             "Automatically update remote list status after watching something.",
-            value = settings["auto-sync", false]
+            value = autoSync
         ) {
+            autoSync = it
             settings["auto-sync"] = it
         }
         Column(Modifier.fillMaxWidth().padding(12.dp, 5.dp)) {

@@ -11,10 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import moe.styx.common.compose.navigation.ScreenModel
-import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
-import moe.styx.common.compose.navigation.Screen
-import moe.styx.common.compose.navigation.Navigator
 import com.dokar.sonner.Toast
 import com.dokar.sonner.ToastType
 import com.dokar.sonner.ToasterDefaults
@@ -29,6 +25,7 @@ import moe.styx.common.compose.components.misc.Toggles
 import moe.styx.common.compose.components.misc.Toggles.settingsContainer
 import moe.styx.common.compose.extensions.SimpleTab
 import moe.styx.common.compose.http.login
+import moe.styx.common.compose.navigation.*
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.LocalToaster
@@ -98,12 +95,14 @@ fun SettingsViewComponent() {
                 TrackingSettings()
             }
             ExpandableSettings("System", vm.systemExpanded, { vm.systemExpanded = !vm.systemExpanded }, withContainer = false) {
+                var enableDebugLogs by remember { mutableStateOf(settings["enable-debug-logs", false]) }
                 ServerSelection()
                 Toggles.ContainerSwitch(
                     "Enable Debug Logs",
                     description = "Please enable this and try to reproduce your issue if you want to report a bug to me!",
-                    value = settings["enable-debug-logs", false]
+                    value = enableDebugLogs
                 ) {
+                    enableDebugLogs = it
                     settings["enable-debug-logs"] = it
                     Log.debugEnabled = it
                 }

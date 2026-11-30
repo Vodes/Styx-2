@@ -2,22 +2,35 @@ package moe.styx.logic.pipe
 
 import moe.styx.logic.Files
 import okhttp3.internal.closeQuietly
+import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.File
 
 class WinPipe(val path: String) : Pipe() {
+    @Volatile
     var process: Process? = null
-    val reader by lazy { process!!.inputStream.bufferedReader() }
-    val writer by lazy { process!!.outputStream.bufferedWriter() }
+
+    @Volatile
+    private var reader: BufferedReader? = null
+
+    @Volatile
+    private var writer: BufferedWriter? = null
 
     override fun connect() {
+        if (process != null) {
+            close()
+        }
         val file = File(Files.getMpvDir(), "mpv-ipc-bridge.exe")
         if (!file.exists()) {
             throw Exception("MPV ipc bridge not found!")
         }
-        process = ProcessBuilder(listOf(file.absolutePath, path))
+        val started = ProcessBuilder(listOf(file.absolutePath, path))
             .redirectOutput(ProcessBuilder.Redirect.PIPE)
             .redirectInput(ProcessBuilder.Redirect.PIPE)
             .start()
+        process = started
+        reader = started.inputStream.bufferedReader()
+        writer = started.outputStream.bufferedWriter()
     }
 
     override val isConnected: Boolean
@@ -31,18 +44,21 @@ class WinPipe(val path: String) : Pipe() {
         }
 
     override fun writeLine(line: String) {
-        writer.write(line.trim() + "\n")
-        writer.flush()
+        val currentWriter = writer ?: throw IllegalStateException("WinPipe is not connected")
+        currentWriter.write(line.trim() + "\n")
+        currentWriter.flush()
     }
 
     override fun readLine(): String? {
-        return reader.readLine()
+        return reader?.readLine()
     }
 
     override fun close() {
         runCatching {
-            reader.closeQuietly()
-            writer.closeQuietly()
+            reader?.closeQuietly()
+            reader = null
+            writer?.closeQuietly()
+            writer = null
             process?.destroy()
             process = null
         }

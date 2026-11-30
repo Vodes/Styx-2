@@ -12,13 +12,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
-import moe.styx.common.compose.navigation.Screen
-import moe.styx.common.compose.navigation.ScreenKey
 import com.dokar.sonner.TextToastAction
 import com.dokar.sonner.Toast
 import com.dokar.sonner.ToastType
 import com.russhwolf.settings.get
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import moe.styx.common.compose.components.anime.*
 import moe.styx.common.compose.components.buttons.FavouriteIconButton
 import moe.styx.common.compose.components.buttons.IconButtonWithTooltip
@@ -26,9 +25,11 @@ import moe.styx.common.compose.components.layout.MainScaffold
 import moe.styx.common.compose.components.misc.OnlineUsersIcon
 import moe.styx.common.compose.extensions.joinAndSyncProgress
 import moe.styx.common.compose.files.Storage
-import moe.styx.common.compose.files.collectWithEmptyInitial
 import moe.styx.common.compose.files.updateList
 import moe.styx.common.compose.http.login
+import moe.styx.common.compose.navigation.Screen
+import moe.styx.common.compose.navigation.ScreenKey
+import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.threads.DownloadQueue
 import moe.styx.common.compose.threads.RequestQueue
@@ -62,16 +63,31 @@ class MovieDetailView(private val mediaID: String) : Screen {
         val toaster = LocalToaster.current
         val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
         val storage by sm.storageFlow.collectAsState()
-        val mediaStorage = remember(storage) { sm.getMediaStorageForID(mediaID, storage) }
+        val mediaStorage = remember(mediaID, storage) { sm.getMediaStorageForID(mediaID, storage) }
         val movieEntry = mediaStorage.entries.getOrNull(0)
 
+        LaunchedEffect(mediaStorage.image) {
+            if (mediaStorage.image == null) {
+                nav.pop()
+            }
+        }
         if (mediaStorage.image == null) {
-            nav.pop()
             return
         }
 
-        val watchedList by Storage.stores.watchedStore.collectWithEmptyInitial()
-        val watched = movieEntry?.let { watchedList.find { it.entryID eqI movieEntry.GUID } }
+        val watchedFlow = remember(movieEntry?.GUID) {
+            val entryId = movieEntry?.GUID
+            if (entryId == null) {
+                null
+            } else {
+                Storage.stores.watchedStore.updates
+                    .map { list -> list?.find { it.entryID eqI entryId } }
+                    .distinctUntilChanged()
+            }
+        }
+        val watched by watchedFlow?.collectAsState(
+            movieEntry?.let { storage.watchedByEntryId[it.GUID.lowercase()] }
+        ) ?: remember { mutableStateOf(null) }
         var showMediaInfoDialog by remember { mutableStateOf(false) }
         if (showMediaInfoDialog && movieEntry != null) {
             MediaInfoDialog(movieEntry) { showMediaInfoDialog = false }
@@ -88,11 +104,13 @@ class MovieDetailView(private val mediaID: String) : Screen {
                 colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 var failedToPlayMessage by remember { mutableStateOf("") }
-                if (failedToPlayMessage.isNotBlank()) {
-                    toaster.show(Toast(failedToPlayMessage, type = ToastType.Error, action = TextToastAction("Open Settings") {
-                        nav.push(SettingsView())
-                    }))
-                    failedToPlayMessage = ""
+                LaunchedEffect(failedToPlayMessage) {
+                    if (failedToPlayMessage.isNotBlank()) {
+                        toaster.show(Toast(failedToPlayMessage, type = ToastType.Error, action = TextToastAction("Open Settings") {
+                            nav.push(SettingsView())
+                        }))
+                        failedToPlayMessage = ""
+                    }
                 }
                 var showAppendDialog by remember { mutableStateOf(false) }
                 if (showAppendDialog && movieEntry != null) {
@@ -154,12 +172,13 @@ class MovieDetailView(private val mediaID: String) : Screen {
                                 }) { Icon(Icons.Default.VisibilityOff, "Set Unwatched") }
 
                                 Spacer(Modifier.weight(1f))
-                                Text(movieEntry?.fileSize?.readableSize() ?: "", style = MaterialTheme.typography.bodyMedium)
+                                val readableFileSize = remember(movieEntry?.fileSize) { movieEntry?.fileSize?.readableSize() ?: "" }
+                                Text(readableFileSize, style = MaterialTheme.typography.bodyMedium)
                             }
                             if (movieEntry != null)
                                 DownloadRow(movieEntry)
-                            if (watched != null) {
-                                WatchedIndicator(watched, Modifier.fillMaxWidth().padding(0.dp, 2.dp, 0.dp, 5.dp))
+                            watched?.let {
+                                WatchedIndicator(it, Modifier.fillMaxWidth().padding(0.dp, 2.dp, 0.dp, 5.dp))
                             }
                         }
                     }
@@ -167,12 +186,13 @@ class MovieDetailView(private val mediaID: String) : Screen {
 
                     Text("About", Modifier.padding(6.dp, 2.dp), style = MaterialTheme.typography.titleLarge)
                     MediaGenreListing(mediaStorage.media)
-                    val preferGerman = settings["prefer-german-metadata", false]
+                    val preferGerman = remember { settings["prefer-german-metadata", false] }
                     val synopsis =
                         if (!mediaStorage.media.synopsisDE.isNullOrBlank() && preferGerman) mediaStorage.media.synopsisDE else mediaStorage.media.synopsisEN
-                    if (!synopsis.isNullOrBlank())
+                    val cleanedSynopsis = remember(synopsis) { synopsis?.removeSomeHTMLTags() }
+                    if (!cleanedSynopsis.isNullOrBlank())
                         SelectionContainer {
-                            Text(synopsis.removeSomeHTMLTags(), Modifier.padding(6.dp), style = MaterialTheme.typography.bodyMedium)
+                            Text(cleanedSynopsis, Modifier.padding(6.dp), style = MaterialTheme.typography.bodyMedium)
                         }
 
                     if (mediaStorage.sequel != null || mediaStorage.prequel != null) {
@@ -191,21 +211,36 @@ class MovieDetailView(private val mediaID: String) : Screen {
 
     @Composable
     private fun DownloadRow(entry: MediaEntry) {
-        val downloaded by Storage.stores.downloadedStore.collectWithEmptyInitial()
-        val currentlyDownloading by DownloadQueue.currentDownload.collectAsState()
-        val queued by DownloadQueue.queuedEntries.collectAsState()
+        val downloadedEntryFlow = remember(entry.GUID) {
+            Storage.stores.downloadedStore.updates
+                .map { list -> list?.find { it.entryID eqI entry.GUID } }
+                .distinctUntilChanged()
+        }
+        val downloadedEntry by downloadedEntryFlow.collectAsState(null)
+        val progressFlow = remember(entry.GUID) {
+            DownloadQueue.currentDownload
+                .map { it?.takeIf { d -> d.entryID eqI entry.GUID } }
+                .distinctUntilChanged()
+        }
+        val progress by progressFlow.collectAsState(null)
+        val isQueuedFlow = remember(entry.GUID) {
+            DownloadQueue.queuedEntries
+                .map { it.contains(entry.GUID) }
+                .distinctUntilChanged()
+        }
+        val isQueued by isQueuedFlow.collectAsState(false)
         Row(Modifier.padding(8.dp, 5.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val isDownloaded = downloaded.find { it.entryID eqI entry.GUID } != null
-            val isQueued = queued.contains(entry.GUID)
-            val progress = currentlyDownloading?.let { if (it.entryID eqI entry.GUID) it else null }
-            if (isQueued || progress != null) {
+            val isDownloaded = downloadedEntry != null
+            val activeProgress = progress
+            if (isQueued || activeProgress != null) {
                 if (isQueued) {
                     Icon(Icons.Default.Downloading, "Queued", modifier = Modifier.size(20.dp))
-                } else if (progress != null) {
+                } else {
+                    val progressValue = activeProgress!!.progressPercent.toFloat() / 100
                     Box {
                         Icon(Icons.Default.Download, "Downloading", modifier = Modifier.size(14.dp).zIndex(1F).align(Alignment.Center))
                         CircularProgressIndicator(
-                            { progress.progressPercent.toFloat() / 100 },
+                            { progressValue },
                             modifier = Modifier.size(23.dp).zIndex(2F).align(Alignment.Center),
                             trackColor = MaterialTheme.colorScheme.onSurface.copy(0.4F),
                             color = MaterialTheme.colorScheme.primary,
@@ -214,17 +249,20 @@ class MovieDetailView(private val mediaID: String) : Screen {
                     }
                 }
             }
-            if (progress == null) {
+            if (activeProgress == null) {
                 if (isDownloaded || isQueued) {
                     IconButtonWithTooltip(Icons.Default.Delete, "Delete") {
-                        if (queued.contains(entry.GUID)) {
-                            launchThreaded { DownloadQueue.queuedEntries.emit(queued.toMutableList().filterNot { it eqI entry.GUID }.toList()) }
+                        if (isQueued) {
+                            launchThreaded {
+                                val currentQueue = DownloadQueue.queuedEntries.value
+                                DownloadQueue.queuedEntries.emit(currentQueue.filterNot { it eqI entry.GUID })
+                            }
                         }
-                        val downloadedEntry = downloaded.find { it.entryID eqI entry.GUID }
-                        if (downloadedEntry != null) {
-                            SYSTEMFILES.delete(downloadedEntry.okioPath)
-                        }
+                        val currentDownloaded = downloadedEntry
                         launchThreaded {
+                            if (currentDownloaded != null) {
+                                SYSTEMFILES.delete(currentDownloaded.okioPath)
+                            }
                             Storage.stores.downloadedStore.updateList { list ->
                                 list.removeAll { it.entryID eqI entry.GUID }
                             }

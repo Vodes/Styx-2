@@ -10,14 +10,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import moe.styx.common.compose.navigation.Screen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import moe.styx.Styx_2.BuildConfig
 import moe.styx.common.compose.components.buttons.IconButtonWithTooltip
 import moe.styx.common.compose.http.checkLogin
 import moe.styx.common.compose.http.generateCode
 import moe.styx.common.compose.http.isLoggedIn
+import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.utils.LocalGlobalNavigator
+import moe.styx.common.data.CreationResponse
 import moe.styx.views.anime.AnimeOverview
 import java.awt.Desktop
 import java.awt.Toolkit
@@ -29,14 +32,17 @@ class LoginView() : Screen {
     @Composable
     override fun Content() {
         val nav = LocalGlobalNavigator.current
-        var creationResponse by remember { mutableStateOf(generateCode()) }
+        var creationResponse by remember { mutableStateOf<CreationResponse?>(null) }
+        var hasRequestedCode by remember { mutableStateOf(false) }
         var countdown by remember { mutableStateOf(30) }
 
         LaunchedEffect(Unit) {
-            while (!isLoggedIn()) {
+            creationResponse = withContext(Dispatchers.IO) { generateCode() }
+            hasRequestedCode = true
+            while (!withContext(Dispatchers.IO) { isLoggedIn() }) {
                 countdown--
-                val log = creationResponse?.let {
-                    return@let checkLogin(creationResponse!!.GUID, true)
+                val log = creationResponse?.let { current ->
+                    withContext(Dispatchers.IO) { checkLogin(current.GUID, true) }
                 }
                 if (log != null) {
                     nav.replace(AnimeOverview())
@@ -46,7 +52,7 @@ class LoginView() : Screen {
                 delay(1000)
                 if (countdown < 2) {
                     countdown = 30
-                    creationResponse = generateCode()
+                    creationResponse = withContext(Dispatchers.IO) { generateCode() }
                 }
             }
         }
@@ -65,7 +71,7 @@ class LoginView() : Screen {
 
                 Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        creationResponse?.let { "${it.code}" } ?: "Failed to request code",
+                        creationResponse?.let { "${it.code}" } ?: if (hasRequestedCode) "Failed to request code" else "Requesting code...",
                         Modifier.padding(0.dp, 10.dp),
                         style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold)
                     )

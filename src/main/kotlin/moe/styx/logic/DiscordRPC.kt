@@ -9,12 +9,11 @@ import dev.cbyrne.kdiscordipc.data.activity.*
 import io.github.xxfast.kstore.extensions.getOrEmpty
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import moe.styx.Styx_2.BuildConfig
 import moe.styx.common.compose.extensions.getURL
 import moe.styx.common.compose.files.Stores
 import moe.styx.common.compose.settings
-import moe.styx.common.data.MediaActivity
+import moe.styx.common.data.*
 import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
 import moe.styx.common.util.Log
@@ -23,84 +22,153 @@ import moe.styx.logic.runner.MpvStatus
 import moe.styx.logic.runner.currentPlayer
 
 object DiscordRPC {
+    private sealed interface RpcSnapshot {
+        data object Cleared : RpcSnapshot
+        data object Idle : RpcSnapshot
+        data class Playing(
+            val entryId: String,
+            val playing: Boolean,
+            val seconds: Long,
+            val title: String,
+            val imageUrl: String?
+        ) : RpcSnapshot
+    }
+
+    @Volatile
     private var ipc: KDiscordIPC? = null
+
+    @Volatile
     private var errored = false
 
-    fun isStarted() = ipc != null && ipc!!.connected
+    @Volatile
+    private var cachedEntryId: String? = null
+
+    @Volatile
+    private var cachedResolved: Triple<MediaEntry, Media, Image?>? = null
+
+    @Volatile
+    private var lastSnapshot: RpcSnapshot? = null
+
+    fun isStarted() = ipc?.connected == true
 
     fun start() {
         launchGlobal {
-            ipc = KDiscordIPC(BuildConfig.DISCORD_CLIENT_ID)
+            val previousIpc = ipc
+            val newIpc = KDiscordIPC(BuildConfig.DISCORD_CLIENT_ID)
+            ipc = newIpc
+            lastSnapshot = null
+            if (previousIpc != null && previousIpc !== newIpc) {
+                runCatching { previousIpc.disconnect() }
+            }
             runCatching {
-                ipc!!.on<ErrorEvent> {
+                newIpc.on<ErrorEvent> {
                     errored = true
                     Log.e("Discord IPC Initialization") { "Failed to initialize DiscordIPC: ${this.data.message}" }
                 }.start()
-                ipc!!.on<DisconnectedEvent> {
+                newIpc.on<DisconnectedEvent> {
+                    lastSnapshot = null
                     Log.w { "Discord-RPC disconnected." }
                 }.start()
-                ipc!!.on<ReadyEvent> {
+                newIpc.on<ReadyEvent> {
                     errored = false
+                    lastSnapshot = null
                     Log.i { "Discord-RPC initialized." }
                     delay(5000)
                     updateActivity()
                 }.start()
-                ipc!!.connect()
+                newIpc.connect()
             }.onFailure { Log.e("Discord IPC Initialization") { "Failed to initialize DiscordIPC: ${it.localizedMessage}" } }
         }
     }
 
     fun clearActivity() {
-        if (!isStarted())
-            return
-        ipc?.scope?.launch {
+        val currentIpc = ipc ?: return
+        ipc = null
+        lastSnapshot = null
+        cachedEntryId = null
+        cachedResolved = null
+        currentIpc.scope.launch {
             runCatching {
-                ipc!!.activityManager.clearActivity()
+                if (currentIpc.connected) {
+                    currentIpc.activityManager.clearActivity()
+                }
             }
-            ipc = null
+            runCatching { currentIpc.disconnect() }
         }
     }
 
+    private suspend fun resolveMediaInfo(entryId: String): Triple<MediaEntry, Media, Image?>? {
+        if (cachedEntryId != null && cachedEntryId eqI entryId) {
+            return cachedResolved
+        }
+        val entry = Stores.entryStore.getOrEmpty().find { it.GUID eqI entryId } ?: return null
+        val media = Stores.mediaStore.getOrEmpty().find { it.GUID eqI entry.mediaID } ?: return null
+        val image = Stores.imageStore.getOrEmpty().find { it.GUID eqI media.thumbID }
+        val resolved = Triple(entry, media, image)
+        cachedEntryId = entryId
+        cachedResolved = resolved
+        return resolved
+    }
+
     fun updateActivity() {
-        if (!isStarted())
+        val currentIpc = ipc
+        if (currentIpc == null || !currentIpc.connected)
             return
-        val mediaActivity = if (currentPlayer != null && MpvStatus.current.file.isNotEmpty() && MpvStatus.current.percentage > -1)
-            MediaActivity(MpvStatus.current.file, MpvStatus.current.seconds.toLong(), !MpvStatus.current.paused)
+        val status = MpvStatus.current
+        val mediaActivity = if (currentPlayer != null && status.file.isNotEmpty() && status.percentage > -1)
+            MediaActivity(status.file, status.seconds.toLong(), !status.paused)
         else null
-        val entry = mediaActivity?.let { act -> runBlocking { Stores.entryStore.getOrEmpty() }.find { it.GUID eqI act.mediaEntry } }
-        val media = entry?.let { ent -> runBlocking { Stores.mediaStore.getOrEmpty() }.find { it.GUID eqI ent.mediaID } }
-        val image = media?.let { ent -> runBlocking { Stores.imageStore.getOrEmpty() }.find { it.GUID eqI ent.thumbID } }
-        ipc!!.scope.launch {
-            if (errored)
+
+        currentIpc.scope.launch {
+            if (errored || ipc !== currentIpc || !currentIpc.connected)
                 return@launch
             runCatching {
-                ipc?.let {
-                    if (mediaActivity == null || media == null) {
-                        if (settings["discord-rpc-idle", true]) {
-                            it.activityManager.setActivity("Not watching anything") {
-                                button("View on GitHub", "https://github.com/Vodes?tab=repositories&q=Styx&language=kotlin")
-                                largeImage("styx", "v${BuildConfig.APP_VERSION}")
-                            }
-                        } else {
-                            it.activityManager.clearActivity()
-                        }
-                        return@let
-                    }
-                    it.activityManager.setActivity(
-                        if (mediaActivity.playing) "Watching" else "Paused",
-                        media.name + if (media.isSeries.toBoolean()) " - ${entry.entryNumber}" else ""
-                    ) {
-                        button("View on GitHub", "https://github.com/Vodes?tab=repositories&q=Styx&language=kotlin")
-                        if (mediaActivity.playing)
-                            timestamps(1, 1 + MpvStatus.current.seconds.toLong())
-                        if (image == null) {
+                val resolved = mediaActivity?.let { resolveMediaInfo(it.mediaEntry) }
+                if (mediaActivity == null || resolved == null) {
+                    val showIdle = settings["discord-rpc-idle", true]
+                    val targetSnapshot = if (showIdle) RpcSnapshot.Idle else RpcSnapshot.Cleared
+                    if (lastSnapshot == targetSnapshot)
+                        return@launch
+                    if (showIdle) {
+                        currentIpc.activityManager.setActivity("Not watching anything") {
+                            button("View on GitHub", "https://github.com/Vodes?tab=repositories&q=Styx&language=kotlin")
                             largeImage("styx", "v${BuildConfig.APP_VERSION}")
-                        } else {
-                            smallImage("styx", "v${BuildConfig.APP_VERSION}")
-                            largeImage(image.getURL())
                         }
+                    } else {
+                        currentIpc.activityManager.clearActivity()
+                    }
+                    lastSnapshot = targetSnapshot
+                    return@launch
+                }
+
+                val (entry, media, image) = resolved
+                val title = media.name + if (media.isSeries.toBoolean()) " - ${entry.entryNumber}" else ""
+                val imageUrl = image?.getURL()
+                val targetSnapshot = RpcSnapshot.Playing(
+                    entryId = entry.GUID,
+                    playing = mediaActivity.playing,
+                    seconds = if (mediaActivity.playing) status.seconds.toLong() else -1L,
+                    title = title,
+                    imageUrl = imageUrl
+                )
+                if (lastSnapshot == targetSnapshot)
+                    return@launch
+
+                currentIpc.activityManager.setActivity(
+                    if (mediaActivity.playing) "Watching" else "Paused",
+                    title
+                ) {
+                    button("View on GitHub", "https://github.com/Vodes?tab=repositories&q=Styx&language=kotlin")
+                    if (mediaActivity.playing)
+                        timestamps(1, 1 + status.seconds.toLong())
+                    if (imageUrl == null) {
+                        largeImage("styx", "v${BuildConfig.APP_VERSION}")
+                    } else {
+                        smallImage("styx", "v${BuildConfig.APP_VERSION}")
+                        largeImage(imageUrl)
                     }
                 }
+                lastSnapshot = targetSnapshot
             }.onFailure { Log.e { "Failed to update discord activity. Exception: ${it.localizedMessage}" } }
         }
     }

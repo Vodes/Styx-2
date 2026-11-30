@@ -19,48 +19,71 @@ import moe.styx.common.extension.currentUnixSeconds
 import moe.styx.common.extension.eqI
 import moe.styx.common.isWindows
 import moe.styx.common.util.Log
-import moe.styx.common.util.launchGlobal
 import moe.styx.common.util.launchThreaded
 import moe.styx.logic.Files
 import java.io.*
 
+@Volatile
 var currentPlayer: MpvInstance? = null
+private val playerLock = Any()
 
 data class MpvFinishStatus(val statusCode: Int, val message: String, val lastEntry: String?) {
     val isOK: Boolean = statusCode == 0
 }
 
 fun launchMPV(entry: MediaEntry, mainDataViewModel: MainDataViewModel, append: Boolean, onClose: (MpvFinishStatus) -> Unit = {}) {
-    if (currentPlayer == null) {
-        currentPlayer = MpvInstance()
-        currentPlayer!!.start(entry, mainDataViewModel, onClose) { processCode ->
-            currentPlayer = null
-            if (processCode > 0) {
-                onClose(MpvFinishStatus(processCode, "Playback ended with a bad status code: $processCode", null))
-            } else {
-                val currentEntry =
-                    runBlocking { Storage.stores.entryStore.getOrEmpty() }.find { MpvStatus.current.file eqI it.GUID }
-                if (MpvStatus.current.file.isNotBlank() && currentEntry != null && MpvStatus.current.seconds > 5) {
-                    launchThreaded {
-                        val watched = MediaWatched(
-                            currentEntry.GUID,
-                            login?.userID ?: "",
-                            currentUnixSeconds(),
-                            MpvStatus.current.seconds.toLong(),
-                            MpvStatus.current.percentage.toFloat(),
-                            MpvStatus.current.percentage.toFloat()
-                        )
-                        RequestQueue.updateWatched(watched).first.join()
-                        onClose(MpvFinishStatus(0, "", currentEntry.GUID))
+    val existingPlayer: MpvInstance?
+    val newPlayer: MpvInstance?
+    synchronized(playerLock) {
+        if (currentPlayer == null) {
+            val instance = MpvInstance()
+            currentPlayer = instance
+            existingPlayer = null
+            newPlayer = instance
+        } else {
+            existingPlayer = currentPlayer
+            newPlayer = null
+        }
+    }
+
+    if (newPlayer != null) {
+        launchThreaded {
+            newPlayer.start(entry, mainDataViewModel, onClose) { processCode ->
+                synchronized(playerLock) {
+                    if (currentPlayer === newPlayer) {
+                        currentPlayer = null
                     }
                 }
+                if (processCode > 0) {
+                    onClose(MpvFinishStatus(processCode, "Playback ended with a bad status code: $processCode", null))
+                } else {
+                    val finalStatus = MpvStatus.current
+                    val currentEntry =
+                        runBlocking { Storage.stores.entryStore.getOrEmpty() }.find { finalStatus.file eqI it.GUID }
+                    if (finalStatus.file.isNotBlank() && currentEntry != null && finalStatus.seconds > 5) {
+                        launchThreaded {
+                            val watched = MediaWatched(
+                                currentEntry.GUID,
+                                login?.userID ?: "",
+                                currentUnixSeconds(),
+                                finalStatus.seconds.toLong(),
+                                finalStatus.percentage.toFloat(),
+                                finalStatus.percentage.toFloat()
+                            )
+                            RequestQueue.updateWatched(watched).first.join()
+                            onClose(MpvFinishStatus(0, "", currentEntry.GUID))
+                        }
+                    }
+                }
+                MpvStatus.current = MpvStatus.current.copy(file = "", paused = true)
             }
-            MpvStatus.current = MpvStatus.current.copy(file = "", paused = true)
         }
-    } else {
-        val result = currentPlayer!!.play(entry, mainDataViewModel, append)
-        if (!result)
-            onClose(MpvFinishStatus(-1, "Failed to add episode to the queue!", null))
+    } else if (existingPlayer != null) {
+        launchThreaded {
+            val result = existingPlayer.play(entry, mainDataViewModel, append)
+            if (!result)
+                onClose(MpvFinishStatus(-1, "Failed to add episode to the queue!", null))
+        }
     }
 }
 
@@ -68,6 +91,8 @@ class MpvInstance {
     private lateinit var process: Process
     private val tryFlatpak = settings["mpv-flatpak", false]
     private val instanceJob = Job()
+
+    @Volatile
     private var firstPrint = true
     var mpvSock = MPVSocket()
     var onClose: (MpvFinishStatus) -> Unit = {}
@@ -75,6 +100,14 @@ class MpvInstance {
 
     fun createScope(): CoroutineScope {
         return CoroutineScope(instanceJob)
+    }
+
+    private fun clearCurrentPlayerIfSelf() {
+        synchronized(playerLock) {
+            if (currentPlayer === this) {
+                currentPlayer = null
+            }
+        }
     }
 
     fun start(
@@ -97,14 +130,14 @@ class MpvInstance {
 
         if (mpvExecutable == null || !mpvExecutable.exists()) {
             onClose(MpvFinishStatus(404, "MPV executable not found!", null))
-            currentPlayer = null
+            clearCurrentPlayerIfSelf()
             return false
         }
         val downloadedEntry = runBlocking { Storage.stores.downloadedStore.getOrEmpty() }.find { it.entryID eqI mediaEntry.GUID }
         val uri = downloadedEntry?.path ?: "${Endpoints.WATCH.url()}/${mediaEntry.GUID}?token=${login?.watchToken}"
         if ((login == null || login!!.watchToken.isBlank()) && downloadedEntry == null) {
             onClose(MpvFinishStatus(403, "You are not logged in or online and don't have this downloaded!", null))
-            currentPlayer = null
+            clearCurrentPlayerIfSelf()
             return false
         }
         val pipe = if (isWindows) """--input-ipc-server=\\.\pipe\styx-mpvsocket""" else "--input-ipc-server=/tmp/styx-mpvsocket"
@@ -137,24 +170,37 @@ class MpvInstance {
         if (watched != null && watched.progress > 5)
             commands.add("--start=${watched.progress - 5}")
 
-        createScope().launch {
-            process = ProcessBuilder(commands).directory(mpvExecutable.parentFile)
-                .redirectOutput(ProcessBuilder.Redirect.PIPE)
-                .redirectError(ProcessBuilder.Redirect.PIPE).start()
+        createScope().launch(Dispatchers.IO) {
+            val startedProcess = try {
+                ProcessBuilder(commands).directory(mpvExecutable.parentFile)
+                    .redirectOutput(ProcessBuilder.Redirect.PIPE)
+                    .redirectError(ProcessBuilder.Redirect.PIPE).start()
+            } catch (e: Exception) {
+                Log.e("MPV", e) { "Failed to start MPV process!" }
+                clearCurrentPlayerIfSelf()
+                mpvSock.closeAllTheThings()
+                instanceJob.cancel()
+                onClose(MpvFinishStatus(-1, "Failed to start MPV: ${e.message ?: "Unknown error"}", null))
+                return@launch
+            }
+            process = startedProcess
 
             launchThreaded {
-                printLogs(process.inputStream)
+                printLogs(startedProcess.inputStream)
             }
             launchThreaded {
-                printLogs(process.errorStream)
+                printLogs(startedProcess.errorStream)
             }
-            launch {
-                onFinish(process.waitFor())
-                instanceJob.complete()
-                mpvSock.closeAllTheThings()
+            launch(Dispatchers.IO) {
+                try {
+                    onFinish(startedProcess.waitFor())
+                } finally {
+                    mpvSock.closeAllTheThings()
+                    instanceJob.cancel()
+                }
             }
-            launchGlobal {
-                while (firstPrint || !MpvStatus.current.isAvailable())
+            launch(Dispatchers.IO) {
+                while (instanceJob.isActive && (firstPrint || !MpvStatus.current.isAvailable()))
                     delay(200)
 
                 delay(4000)
@@ -163,8 +209,8 @@ class MpvInstance {
                     Log.w("MPV") { "Could not reset start value!" }
             }
 
-            launchGlobal {
-                while (firstPrint)
+            launch(Dispatchers.IO) {
+                while (instanceJob.isActive && firstPrint)
                     delay(200)
                 delay(500)
                 var connected = false
@@ -176,12 +222,13 @@ class MpvInstance {
                     }.onFailure {
                         Log.e(exception = it) { "Could not connect to mpv socket!" }
                     }
+                    if (connected) break
                     delay(5000L)
                 }
                 delay(1000L)
-                while (currentPlayer != null) {
+                while (currentPlayer === this@MpvInstance && instanceJob.isActive) {
                     delay(100L)
-                    if (mpvSock.rawDataMap.isNotEmpty()) {
+                    if (mpvSock.consumeDirty() && mpvSock.rawDataMap.isNotEmpty()) {
                         MpvStatus.updateCurrent(mpvSock.rawDataMap)
                     }
                 }
@@ -214,10 +261,19 @@ class MpvInstance {
                 if (watched != null)
                     launchThreaded {
                         delay(100)
-                        while (!MpvStatus.current.isAvailable() || !MpvStatus.current.file.equals(mediaEntry.GUID, true))
-                            delay(350)
-                        mpvSock.command("set", 0, listOf("pause", "yes"))
-                        mpvSock.command("set_property", 0, listOf("playback-time", watched.progress - 5))
+                        val ready = withTimeoutOrNull(15_000L) {
+                            while (currentPlayer === this@MpvInstance && (!MpvStatus.current.isAvailable() || !MpvStatus.current.file.equals(
+                                    mediaEntry.GUID,
+                                    true
+                                ))
+                            )
+                                delay(350)
+                            currentPlayer === this@MpvInstance
+                        } ?: false
+                        if (ready) {
+                            mpvSock.command("set", 0, listOf("pause", "yes"))
+                            mpvSock.command("set_property", 0, listOf("playback-time", watched.progress - 5))
+                        }
                     }
             }
         }

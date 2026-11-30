@@ -27,6 +27,7 @@ import moe.styx.common.compose.settings
 fun AppearanceSettings() {
     var darkMode by remember { isUiModeDark }
     var monoFont by remember { useMonoFont }
+    var displayNames by remember { mutableStateOf(settings["display-names", false]) }
 
     Text(
         "Note that these may not fully apply until you go in and out of an anime screen.\nThis is a bug in a 3rd party library and will be fixed in a later update.",
@@ -50,7 +51,10 @@ fun AppearanceSettings() {
         ) { monoFont = it.also { settings["mono-font"] = it } }
     }
     WindowScaleSetting()
-    Toggles.ContainerSwitch("Show names by default", value = settings["display-names", false]) { settings["display-names"] = it }
+    Toggles.ContainerSwitch("Show names by default", value = displayNames) {
+        displayNames = it
+        settings["display-names"] = it
+    }
     Spacer(Modifier.height(5.dp))
 }
 
@@ -81,32 +85,53 @@ fun WindowScaleSetting(modifier: Modifier = Modifier) {
 
 @Composable
 fun MetadataSettings() {
+    var displayEpSynopsis by remember { mutableStateOf(settings["display-ep-synopsis", false]) }
+    var preferGermanMetadata by remember { mutableStateOf(settings["prefer-german-metadata", false]) }
+    var showsList by remember { mutableStateOf(settings["shows-list", false]) }
+    var moviesList by remember { mutableStateOf(settings["movies-list", false]) }
+    var episodeAsc by remember { mutableStateOf(settings["episode-asc", false]) }
+
     Toggles.ContainerSwitch(
         "Show episode summaries",
-        value = settings["display-ep-synopsis", false]
-    ) { settings["display-ep-synopsis"] = it }
+        value = displayEpSynopsis
+    ) {
+        displayEpSynopsis = it
+        settings["display-ep-synopsis"] = it
+    }
     Toggles.ContainerSwitch(
         "Prefer german titles and summaries",
-        value = settings["prefer-german-metadata", false]
-    ) { settings["prefer-german-metadata"] = it }
+        value = preferGermanMetadata
+    ) {
+        preferGermanMetadata = it
+        settings["prefer-german-metadata"] = it
+    }
     Row(Modifier.fillMaxWidth()) {
         Toggles.ContainerSwitch(
             "Use list for shows",
             modifier = Modifier.weight(1f),
-            value = settings["shows-list", false],
+            value = showsList,
             paddingValues = Toggles.rowStartPadding
-        ) { settings["shows-list"] = it }
+        ) {
+            showsList = it
+            settings["shows-list"] = it
+        }
         Toggles.ContainerSwitch(
             "Use list for movies",
             modifier = Modifier.weight(1f),
-            value = settings["movies-list", false],
+            value = moviesList,
             paddingValues = Toggles.rowEndPadding
-        ) { settings["movies-list"] = it }
+        ) {
+            moviesList = it
+            settings["movies-list"] = it
+        }
     }
     Toggles.ContainerSwitch(
         "Sort episodes ascendingly",
-        value = settings["episode-asc", false],
+        value = episodeAsc,
         paddingValues = Toggles.colEndPadding
-    ) { settings["episode-asc"] = it }
+    ) {
+        episodeAsc = it
+        settings["episode-asc"] = it
+    }
     Spacer(Modifier.height(5.dp))
 }

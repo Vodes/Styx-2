@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import moe.styx.common.compose.navigation.Screen
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
 import moe.styx.common.compose.components.AppShapes
@@ -16,10 +15,12 @@ import moe.styx.common.compose.components.layout.MainScaffold
 import moe.styx.common.compose.components.misc.ExpandableSettings
 import moe.styx.common.compose.components.misc.Toggles
 import moe.styx.common.compose.components.misc.Toggles.settingsContainer
+import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.*
 import moe.styx.common.isWindows
 import moe.styx.common.json
+import moe.styx.common.util.launchThreaded
 import moe.styx.logic.Files
 import moe.styx.logic.utils.generateNewConfig
 import java.io.File
@@ -29,6 +30,11 @@ class MpvConfigView : Screen {
     override fun Content() {
         var preferences by remember { mutableStateOf(MpvPreferences.getOrDefault()) }
         var tipsExpanded by remember { mutableStateOf(false) }
+        var useSystemMpv by remember { mutableStateOf(settings["mpv-system", !isWindows]) }
+        var useStyxConfigWithSystemMpv by remember { mutableStateOf(settings["mpv-system-styx-conf", true]) }
+        var useFlatpak by remember { mutableStateOf(settings["mpv-flatpak", false]) }
+        val customMpvPath = remember { File(Files.getAppDir(), "custom-mpv.conf").absolutePath }
+        val customInputPath = remember { File(Files.getAppDir(), "custom-input.conf").absolutePath }
         MainScaffold(title = "Mpv Configuration") {
             Column {
                 Column(Modifier.padding(8.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
@@ -55,8 +61,8 @@ class MpvConfigView : Screen {
                             You can also step frame by frame with SHIFT + Arrow Keys.
                             
                             You can also create custom configs that will be persisted through mpv updates by creating files at:
-                            ${File(Files.getAppDir(), "custom-mpv.conf").absolutePath}
-                            ${File(Files.getAppDir(), "custom-input.conf").absolutePath}
+                            $customMpvPath
+                            $customInputPath
                             """.trimIndent(),
                                 modifier = Modifier.padding(8.dp, 4.dp),
                                 style = MaterialTheme.typography.bodyMedium
@@ -68,21 +74,28 @@ class MpvConfigView : Screen {
                         Toggles.ContainerSwitch(
                             "Use system mpv",
                             "Use your own installed mpv instead of the bundled binaries.\n(Styx only ships binaries for Windows)",
-                            value = settings["mpv-system", !isWindows]
-                        ) { settings["mpv-system"] = it }
+                            value = useSystemMpv
+                        ) {
+                            useSystemMpv = it
+                            settings["mpv-system"] = it
+                        }
                         Toggles.ContainerSwitch(
                             "Use styx config with system mpv",
                             "Use the bundled custom ui and config with your own mpv.",
-                            value = settings["mpv-system-styx-conf", true]
+                            value = useStyxConfigWithSystemMpv
                         ) {
+                            useStyxConfigWithSystemMpv = it
                             settings["mpv-system-styx-conf"] = it
                         }
                         Toggles.ContainerSwitch(
                             "Use flatpak",
                             description = "Not relevant unless you're on linux.",
-                            value = settings["mpv-flatpak", false],
+                            value = useFlatpak,
                             paddingValues = Toggles.colEndPadding
-                        ) { settings["mpv-flatpak"] = it }
+                        ) {
+                            useFlatpak = it
+                            settings["mpv-flatpak"] = it
+                        }
                     }
 
                     Column(Modifier.settingsContainer()) {
@@ -162,8 +175,9 @@ class MpvConfigView : Screen {
                 HorizontalDivider(Modifier.fillMaxWidth().padding(12.dp, 8.dp), thickness = 2.dp)
                 Button(
                     {
-                        settings["mpv-preferences"] = json.encodeToString(preferences)
-                        generateNewConfig()
+                        val prefsToSave = preferences
+                        settings["mpv-preferences"] = json.encodeToString(prefsToSave)
+                        launchThreaded { generateNewConfig(pref = prefsToSave) }
                     },
                     Modifier.padding(8.dp),
                     colors = ButtonDefaults.buttonColors(

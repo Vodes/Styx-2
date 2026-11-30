@@ -2,58 +2,65 @@ package moe.styx.logic
 
 import moe.styx.common.extension.containsAny
 import moe.styx.common.extension.currentUnixSeconds
+import moe.styx.common.util.launchThreaded
 import java.io.File
 
 object Files {
-
-    fun getDataDir(): File {
-        cleanUpLegacyData()
-        return File(getAppDir(), "Data").also { it.mkdirs() }
-    }
-
-    fun getCacheDir(): File {
-        return File(getAppDir(), "Cache").also { it.mkdirs() }
-    }
-
-    fun getAppDir(): File {
-        return if (System.getProperty("os.name").lowercase().contains("win")) {
+    private val cachedAppDir: File by lazy {
+        if (System.getProperty("os.name").lowercase().contains("win")) {
             val styxDir = File(System.getenv("APPDATA"), "Styx")
-            val dir = File(styxDir, "App")
-            dir.mkdirs()
-            dir
+            File(styxDir, "App").also { it.mkdirs() }
         } else {
             var configDir = File(System.getProperty("user.home"), ".config")
             val xdgDirEnv = System.getenv("XDG_CONFIG_HOME")
             if (!xdgDirEnv.isNullOrBlank() && File(xdgDirEnv).exists())
                 configDir = File(xdgDirEnv)
             val styxDir = File(configDir, "Styx")
-            val dir = File(styxDir, "App")
-            dir.mkdirs()
-            dir
+            File(styxDir, "App").also { it.mkdirs() }
         }
     }
 
-    fun getMpvDir(): File {
-        return File(getAppDir(), "mpv")
-    }
-
-    fun getMpvConfDir(): File {
-        return File(getMpvDir(), "portable_config")
-    }
-
-    private fun cleanUpLegacyData() {
-        val imageDir = File(getAppDir(), "Images")
-        if (imageDir.exists() && imageDir.isDirectory) {
-            runCatching { imageDir.deleteRecursively() }
-        }
-        val oldChangesJson = File(getAppDir(), "changes.json")
+    private val cachedDataDir: File by lazy {
+        val oldChangesJson = File(cachedAppDir, "changes.json")
         if (oldChangesJson.exists()) {
             runCatching {
                 oldChangesJson.delete()
-                File(getAppDir(), "Data").deleteRecursively()
+                File(cachedAppDir, "Data").deleteRecursively()
             }
         }
-        val logsDir = File(getAppDir(), "Logs")
+        val dir = File(cachedAppDir, "Data").also { it.mkdirs() }
+        launchThreaded { cleanUpLegacyData() }
+        dir
+    }
+
+    private val cachedCacheDir: File by lazy {
+        File(cachedAppDir, "Cache").also { it.mkdirs() }
+    }
+
+    private val cachedMpvDir: File by lazy {
+        File(cachedAppDir, "mpv")
+    }
+
+    private val cachedMpvConfDir: File by lazy {
+        File(cachedMpvDir, "portable_config")
+    }
+
+    fun getDataDir(): File = cachedDataDir
+
+    fun getCacheDir(): File = cachedCacheDir
+
+    fun getAppDir(): File = cachedAppDir
+
+    fun getMpvDir(): File = cachedMpvDir
+
+    fun getMpvConfDir(): File = cachedMpvConfDir
+
+    private fun cleanUpLegacyData() {
+        val imageDir = File(cachedAppDir, "Images")
+        if (imageDir.exists() && imageDir.isDirectory) {
+            runCatching { imageDir.deleteRecursively() }
+        }
+        val logsDir = File(cachedAppDir, "Logs")
         if (logsDir.exists()) {
             val files = logsDir.walkTopDown().sorted().filter { it.isFile }.toList()
             if (files.size > 25) {
@@ -63,7 +70,7 @@ object Files {
             }
         }
         val currentMillis = currentUnixSeconds() * 1000
-        val installerFiles = getAppDir().listFiles()?.toList() ?: emptyList()
+        val installerFiles = cachedAppDir.listFiles()?.toList() ?: emptyList()
         installerFiles
             .filter { it.name.containsAny("msi", "rpm", "deb") }
             .filter { it.lastModified() < (currentMillis - 30000) }

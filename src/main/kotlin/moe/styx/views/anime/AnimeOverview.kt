@@ -12,13 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
-import moe.styx.common.compose.navigation.*
 import com.dokar.sonner.TextToastAction
 import com.dokar.sonner.Toast
 import com.dokar.sonner.ToasterDefaults
 import com.russhwolf.settings.get
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import moe.styx.Main
 import moe.styx.Styx_2.BuildConfig
 import moe.styx.common.compose.components.AppShapes
@@ -27,6 +25,7 @@ import moe.styx.common.compose.components.layout.MainScaffold
 import moe.styx.common.compose.components.misc.OnlineUsersIcon
 import moe.styx.common.compose.files.Storage
 import moe.styx.common.compose.http.login
+import moe.styx.common.compose.navigation.*
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.LocalGlobalNavigator
 import moe.styx.common.compose.utils.LocalToaster
@@ -43,7 +42,6 @@ import moe.styx.views.settings.AboutView
 
 class AnimeOverview() : Screen {
 
-    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     override fun Content() {
         val toaster = LocalToaster.current
@@ -77,23 +75,11 @@ class AnimeOverview() : Screen {
         }
 
         val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
-        val isLoading by sm.isLoadingStateFlow.collectAsState()
-        val loadingState by sm.loadingStateFlow.collectAsState()
 
         MainScaffold(title = BuildConfig.APP_NAME, addPopButton = false, addAnimatedTitleBackground = true, titleClickable = {
             nav.push(AboutView())
         }, actions = {
-            if (isLoading) {
-                TooltipArea({ Text(loadingState) }, Modifier.fillMaxHeight(.9f), delayMillis = 200) {
-                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        LinearProgressIndicator(
-                            trackColor = MaterialTheme.colorScheme.surfaceColorAtElevation(18.dp),
-                            gapSize = 0.dp,
-                            modifier = Modifier.requiredWidthIn(20.dp, 40.dp)
-                        )
-                    }
-                }
-            }
+            OverviewLoadingIndicator(sm)
             if (overviewSm.isOffline == true) {
                 IconButtonWithTooltip(Icons.Filled.CloudOff, ServerStatus.getLastKnownText()) {}
             }
@@ -114,14 +100,34 @@ class AnimeOverview() : Screen {
             if (Main.wasLaunchedInDebug)
                 IconButton(onClick = { nav.push(FontSizeView()) }, content = { Icon(Icons.Filled.QuestionMark, null) })
             IconButtonWithTooltip(Icons.Filled.Refresh, "Reload") {
-                runBlocking { Storage.stores.changesStore.set(Changes(0, 0)) }
-                sm.updateData(forceUpdate = true, updateStores = true)
+                sm.screenModelScope.launch {
+                    Storage.stores.changesStore.set(Changes(0, 0))
+                    sm.updateData(forceUpdate = true, updateStores = true)
+                }
             }
         }) {
             TabNavigator(defaultTab) {
                 Row {
                     SideNavRail()
                     CurrentTab()
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun OverviewLoadingIndicator(sm: MainDataViewModel) {
+        val isLoading by sm.isLoadingStateFlow.collectAsState()
+        val loadingState by sm.loadingStateFlow.collectAsState()
+        if (isLoading) {
+            TooltipArea({ Text(loadingState) }, Modifier.fillMaxHeight(.9f), delayMillis = 200) {
+                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    LinearProgressIndicator(
+                        trackColor = MaterialTheme.colorScheme.surfaceColorAtElevation(18.dp),
+                        gapSize = 0.dp,
+                        modifier = Modifier.requiredWidthIn(20.dp, 40.dp)
+                    )
                 }
             }
         }
@@ -156,12 +162,13 @@ class AnimeOverview() : Screen {
     @Composable
     private fun RailNavItem(tab: Tab, colors: NavigationRailItemColors? = null) {
         val tabNavigator = LocalTabNavigator.current
+        val options = tab.options
 
         NavigationRailItem(
             selected = tabNavigator.current.key == tab.key,
             onClick = { tabNavigator.current = tab },
-            icon = { Icon(painter = tab.options.icon!!, contentDescription = tab.options.title) },
-            label = { Text(tab.options.title, modifier = Modifier.padding(3.dp, 1.dp)) },
+            icon = { Icon(painter = options.icon!!, contentDescription = options.title) },
+            label = { Text(options.title, modifier = Modifier.padding(3.dp, 1.dp)) },
             alwaysShowLabel = true,
             colors = colors
                 ?: NavigationRailItemDefaults.colors(

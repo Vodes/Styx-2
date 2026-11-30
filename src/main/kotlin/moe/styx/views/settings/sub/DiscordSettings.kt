@@ -1,7 +1,7 @@
 package moe.styx.views.settings.sub
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.russhwolf.settings.get
@@ -12,13 +12,16 @@ import moe.styx.logic.DiscordRPC
 
 @Composable
 fun DiscordSettings(modifier: Modifier = Modifier) {
+    var discordRpc by remember { mutableStateOf(settings["discord-rpc", true]) }
+    var discordRpcIdle by remember { mutableStateOf(settings["discord-rpc-idle", true]) }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
         Toggles.ContainerSwitch(
             "Enable RPC",
             modifier = Modifier.weight(1f).fillMaxHeight(),
-            value = settings["discord-rpc", true],
+            value = discordRpc,
             paddingValues = Toggles.rowStartPadding
         ) {
+            discordRpc = it
             settings["discord-rpc"] = it
             if (it && !DiscordRPC.isStarted())
                 DiscordRPC.start()
@@ -30,8 +33,11 @@ fun DiscordSettings(modifier: Modifier = Modifier) {
         Toggles.ContainerSwitch(
             "Show RPC when idle",
             "Disabling this means the discord status will only show while you're watching something.",
-            value = settings["discord-rpc-idle", true], modifier = Modifier.weight(1f), paddingValues = Toggles.rowEndPadding
-        ) { settings["discord-rpc-idle"] = it }
+            value = discordRpcIdle, modifier = Modifier.weight(1f), paddingValues = Toggles.rowEndPadding
+        ) {
+            discordRpcIdle = it
+            settings["discord-rpc-idle"] = it
+        }
     }
     Spacer(Modifier.height(5.dp))
 }

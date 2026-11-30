@@ -9,11 +9,16 @@ import moe.styx.common.util.Log
 import moe.styx.common.util.launchThreaded
 import moe.styx.logic.pipe.UnixPipe
 import moe.styx.logic.pipe.WinPipe
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class MPVSocket {
     private val sysSocket = if (isWindows) WinPipe("\\\\.\\pipe\\styx-mpvsocket") else UnixPipe("/tmp/styx-mpvsocket")
-    private val scope = CoroutineScope(Dispatchers.IO)
-    private val commandResponseQueue = mutableMapOf<Int, Boolean?>()
+    private val commandResponseQueue = ConcurrentHashMap<Int, CompletableDeferred<Boolean>>()
+    private val nextRequestId = AtomicInteger(10_000)
+    private val writeLock = Any()
+    private val dirty = AtomicBoolean(false)
 
     val properties = mapOf(
         1 to "pause",
@@ -25,14 +30,18 @@ class MPVSocket {
         7 to "playlist-current-pos",
         8 to "playlist-count"
     )
-    val rawDataMap = mutableMapOf<String, String?>()
+    val rawDataMap = ConcurrentHashMap<String, String>()
 
     fun connect() = sysSocket.connect()
 
+    fun consumeDirty(): Boolean = dirty.getAndSet(false)
+
     fun addListeners() = runBlocking {
-        while (!sysSocket.isConnected || sysSocket.isClosed)
+        while (!sysSocket.isConnected && !sysSocket.isClosed)
             delay(50)
-        properties.forEach { idx, prop ->
+        if (sysSocket.isClosed)
+            return@runBlocking
+        properties.forEach { (idx, prop) ->
             command("observe_property_string", "5$idx".toInt(), listOf(idx, prop))
         }
         processListeners()
@@ -41,7 +50,9 @@ class MPVSocket {
     fun rawCommand(cmd: String): Boolean {
         var success = true
         try {
-            sysSocket.writeLine("""{ "command": $cmd }""")
+            synchronized(writeLock) {
+                sysSocket.writeLine("""{ "command": $cmd }""")
+            }
         } catch (e: Exception) {
             Log.e("MPV", e) { "Failed to send raw command: $cmd" }
             success = false
@@ -51,55 +62,87 @@ class MPVSocket {
 
     fun command(command: String, requestID: Int, params: List<Any> = emptyList(), waitForResponse: Boolean = false): Boolean {
         var success = true
+        val effectiveRequestId = if (waitForResponse) nextRequestId.getAndIncrement() else requestID
         val paramsString = if (params.isEmpty()) "" else ", ${params.joinToString(", ") { if (it is String) "\"$it\"" else "$it" }}"
-        val commandString = """{ "command": [ "$command" $paramsString ], "request_id": $requestID }"""
+        val commandString = """{ "command": [ "$command" $paramsString ], "request_id": $effectiveRequestId }"""
+        val deferred = if (waitForResponse) {
+            CompletableDeferred<Boolean>().also { commandResponseQueue[effectiveRequestId] = it }
+        } else {
+            null
+        }
         try {
-            sysSocket.writeLine(commandString)
-            if (waitForResponse)
-                commandResponseQueue[requestID] = null
+            synchronized(writeLock) {
+                sysSocket.writeLine(commandString)
+            }
         } catch (e: Exception) {
             Log.e("MPV", e) { "Failed to send command: $commandString" }
+            if (deferred != null) {
+                commandResponseQueue.remove(effectiveRequestId, deferred)
+                deferred.complete(false)
+            }
             success = false
         }
-        if (!waitForResponse)
+        if (!waitForResponse || deferred == null)
             return success
+        if (!success)
+            return false
 
-        var current: Boolean?
-        runBlocking {
-            while (commandResponseQueue.getOrDefault(requestID, null).also { current = it } == null) {
-                delay(50)
-                current = null
+        val result = runBlocking {
+            withTimeoutOrNull(5000L) {
+                deferred.await()
             }
         }
-        commandResponseQueue.remove(requestID)
-        return current!!
+        commandResponseQueue.remove(effectiveRequestId, deferred)
+        return result ?: false
     }
 
     private fun processListeners() = launchThreaded {
-        var line: String?
-        while (sysSocket.readLine().also { line = it } != null && sysSocket.isConnected) {
-            if (line!!.contains("property-change", ignoreCase = false)) {
-                val parsed = json.decodeFromString<MPVEvent>(line!!)
-                var propName = parsed.name
-                if (propName == null) {
-                    if (parsed.id != null) {
-                        propName = properties.getOrDefault(parsed.id, null)
-                        if (propName == null)
+        try {
+            var line: String?
+            while (sysSocket.readLine().also { line = it } != null && sysSocket.isConnected) {
+                val currentLine = line ?: continue
+                if (currentLine.contains("property-change", ignoreCase = false)) {
+                    val parsed = runCatching { json.decodeFromString<MPVEvent>(currentLine) }.getOrNull() ?: continue
+                    var propName = parsed.name
+                    if (propName == null) {
+                        if (parsed.id != null) {
+                            propName = properties.getOrDefault(parsed.id, null)
+                            if (propName == null)
+                                continue
+                        } else
                             continue
-                    } else
-                        continue
+                    }
+                    if (parsed.data != null) {
+                        rawDataMap[propName] = parsed.data
+                    } else {
+                        rawDataMap.remove(propName)
+                    }
+                    dirty.set(true)
                 }
-                rawDataMap[propName] = parsed.data
+                if (currentLine.contains("request_id") && currentLine.contains("error")) {
+                    val parsed = runCatching { json.decodeFromString<MPVResponse>(currentLine) }.getOrNull() ?: continue
+                    commandResponseQueue.remove(parsed.requestID)?.complete(parsed.isOK())
+                }
             }
-            if (line!!.contains("request_id") && line!!.contains("error")) {
-                val parsed = json.decodeFromString<MPVResponse>(line!!)
-                if (commandResponseQueue.containsKey(parsed.requestID))
-                    commandResponseQueue[parsed.requestID] = parsed.isOK()
-            }
+        } finally {
+            failPendingCommands()
         }
     }
 
-    fun closeAllTheThings() = sysSocket.closeAllTheThings()
+    private fun failPendingCommands() {
+        val entries = commandResponseQueue.entries.toList()
+        commandResponseQueue.clear()
+        entries.forEach { (_, deferred) ->
+            deferred.complete(false)
+        }
+    }
+
+    fun close() = closeAllTheThings()
+
+    fun closeAllTheThings() {
+        failPendingCommands()
+        sysSocket.closeAllTheThings()
+    }
 }
 
 @Serializable

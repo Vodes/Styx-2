@@ -33,7 +33,6 @@ repositories {
 }
 
 dependencies {
-    implementation(kotlin("stdlib-jdk8"))
     implementation(libs.coroutines.core.swing)
 
     // Compose Stuff
@@ -68,7 +67,7 @@ val jlinkModules = arrayOf(
 compose.desktop {
     application {
         mainClass = "moe.styx.MainKt"
-        jvmArgs += listOf("-Xmx1250M", "-Xms300M")
+        jvmArgs += listOf("-Xmx1250M", "-Xms128M")
         buildTypes.release.proguard {
             configurationFiles.from(project.file("proguard.rules"))
         }
@@ -225,7 +224,7 @@ fun createNecessaryInstallerFiles() {
         [Desktop Entry]
         Name=${project.name}
         Comment=Your friendly neighborhood anime streaming service
-        Exec=bash -c "/opt/$optName/jvm/bin/java -Xmx1250M -Xms300M -jar /opt/$optName/$optName-all.jar"
+        Exec=bash -c "/opt/$optName/jvm/bin/java -Xmx1250M -Xms128M -jar /opt/$optName/$optName-all.jar"
         Icon=/opt/$optName/icon.png
         Terminal=false
         Type=Application

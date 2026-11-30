@@ -25,6 +25,7 @@ data class MpvStatus(
     val timeRemaining: Float
 ) {
     companion object {
+        @Volatile
         var current = MpvStatus(-1F, 0, "", true, 0, 0, false, 0F)
         private var was100 = false
         var lastPrint = currentUnixSeconds()

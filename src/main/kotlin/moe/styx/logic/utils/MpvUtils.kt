@@ -8,6 +8,9 @@ import io.ktor.http.*
 import io.ktor.util.cio.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import moe.styx.common.compose.http.Endpoints
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.MpvPreferences
@@ -116,7 +119,11 @@ fun generateInputConfig(
 }
 
 object MpvUtils {
-    var isMpvDownloading = false
+    private val _isMpvDownloadingFlow = MutableStateFlow(false)
+    val isMpvDownloadingFlow: StateFlow<Boolean> = _isMpvDownloadingFlow.asStateFlow()
+
+    private val _mpvVersionFlow = MutableStateFlow(settings["mpv-version", "None"])
+    val mpvVersionFlow: StateFlow<String> = _mpvVersionFlow.asStateFlow()
 
     fun checkVersionAndDownload() {
         if (ServerStatus.lastKnown == ServerStatus.UNKNOWN)
@@ -136,9 +143,9 @@ object MpvUtils {
             val version = response.bodyAsText().trim()
             val confDir = Files.getMpvConfDir()
             val hasValidBundle = Files.getMpvDir().exists() &&
-                confDir.exists() &&
-                File(confDir, "base.conf").exists() &&
-                File(confDir, "input_base.conf").exists()
+                    confDir.exists() &&
+                    File(confDir, "base.conf").exists() &&
+                    File(confDir, "input_base.conf").exists()
 
             if (settings["mpv-version", "None"].trim() eqI version && hasValidBundle) {
                 if (!File(confDir, "mpv.conf").exists() || !File(confDir, "input.conf").exists()) {
@@ -148,7 +155,8 @@ object MpvUtils {
                 return@launchGlobal
             }
 
-            isMpvDownloading = true
+            if (!_isMpvDownloadingFlow.compareAndSet(false, true))
+                return@launchGlobal
             val temp = File(Files.getAppDir(), "temp.zip")
             if (temp.exists())
                 temp.delete()
@@ -168,8 +176,11 @@ object MpvUtils {
                 runCatching {
                     if (Files.getMpvDir().exists())
                         Files.getMpvDir().deleteRecursively()
-                    ZipFile(temp).extractAll(Files.getMpvDir().absolutePath)
+                    ZipFile(temp).use { zip ->
+                        zip.extractAll(Files.getMpvDir().absolutePath)
+                    }
                     settings["mpv-version"] = version
+                    _mpvVersionFlow.value = version
                     generateNewConfig()
                 }.onFailure { Log.e("MpvUtils Downloader", it) { "Failed to extract downloaded file!" } }
             } catch (e: Exception) {
@@ -177,7 +188,7 @@ object MpvUtils {
             } finally {
                 if (temp.exists())
                     temp.delete()
-                isMpvDownloading = false
+                _isMpvDownloadingFlow.value = false
             }
         }
     }
