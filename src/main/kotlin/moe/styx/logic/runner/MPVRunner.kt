@@ -4,18 +4,16 @@ import com.russhwolf.settings.get
 import io.github.xxfast.kstore.extensions.getOrEmpty
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import moe.styx.common.compose.extensions.findNext
 import moe.styx.common.compose.files.Storage
 import moe.styx.common.compose.files.getBlocking
 import moe.styx.common.compose.http.Endpoints
 import moe.styx.common.compose.http.login
 import moe.styx.common.compose.settings
-import moe.styx.common.compose.threads.RequestQueue
 import moe.styx.common.compose.utils.MpvPreferences
 import moe.styx.common.compose.utils.getExecutableFromPath
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.data.MediaEntry
-import moe.styx.common.data.MediaWatched
-import moe.styx.common.extension.currentUnixSeconds
 import moe.styx.common.extension.eqI
 import moe.styx.common.isWindows
 import moe.styx.common.util.Log
@@ -57,23 +55,7 @@ fun launchMPV(entry: MediaEntry, mainDataViewModel: MainDataViewModel, append: B
                 if (processCode > 0) {
                     onClose(MpvFinishStatus(processCode, "Playback ended with a bad status code: $processCode", null))
                 } else {
-                    val finalStatus = MpvStatus.current
-                    val currentEntry =
-                        runBlocking { Storage.stores.entryStore.getOrEmpty() }.find { finalStatus.file eqI it.GUID }
-                    if (finalStatus.file.isNotBlank() && currentEntry != null && finalStatus.seconds > 5) {
-                        launchThreaded {
-                            val watched = MediaWatched(
-                                currentEntry.GUID,
-                                login?.userID ?: "",
-                                currentUnixSeconds(),
-                                finalStatus.seconds.toLong(),
-                                finalStatus.percentage.toFloat(),
-                                finalStatus.percentage.toFloat()
-                            )
-                            RequestQueue.updateWatched(watched).first.join()
-                            onClose(MpvFinishStatus(0, "", currentEntry.GUID))
-                        }
-                    }
+                    saveWatchedProgress(MpvStatus.current, onClose)
                 }
                 MpvStatus.current = MpvStatus.current.copy(file = "", paused = true)
             }
@@ -133,9 +115,8 @@ class MpvInstance {
             clearCurrentPlayerIfSelf()
             return false
         }
-        val downloadedEntry = runBlocking { Storage.stores.downloadedStore.getOrEmpty() }.find { it.entryID eqI mediaEntry.GUID }
-        val uri = downloadedEntry?.path ?: "${Endpoints.WATCH.url()}/${mediaEntry.GUID}?token=${login?.watchToken}"
-        if ((login == null || login!!.watchToken.isBlank()) && downloadedEntry == null) {
+        val (uri, isDownloaded) = resolveEntryUri(mediaEntry)
+        if ((login == null || login!!.watchToken.isBlank()) && !isDownloaded) {
             onClose(MpvFinishStatus(403, "You are not logged in or online and don't have this downloaded!", null))
             clearCurrentPlayerIfSelf()
             return false
@@ -237,12 +218,21 @@ class MpvInstance {
         return true
     }
 
+    private fun resolveEntryUri(mediaEntry: MediaEntry, escapeForIpc: Boolean = false): Pair<String, Boolean> {
+        val downloadedEntry = runBlocking { Storage.stores.downloadedStore.getOrEmpty() }.find { it.entryID eqI mediaEntry.GUID }
+        val localPath = if (escapeForIpc) {
+            downloadedEntry?.okioPath?.normalized()?.toString()?.replace("\\", "\\\\")
+        } else {
+            downloadedEntry?.path
+        }
+        val uri = localPath ?: "${Endpoints.WATCH.url()}/${mediaEntry.GUID}?token=${login?.watchToken}"
+        return uri to (downloadedEntry != null)
+    }
+
     fun play(mediaEntry: MediaEntry, mainDataViewModel: MainDataViewModel, append: Boolean = true): Boolean {
         this.viewModel = mainDataViewModel
         val current = MpvStatus.current.copy()
-        val downloadedEntry = runBlocking { Storage.stores.downloadedStore.getOrEmpty() }.find { it.entryID eqI mediaEntry.GUID }
-        val uri = downloadedEntry?.okioPath?.normalized()?.toString()?.replace("\\", "\\\\")
-            ?: "${Endpoints.WATCH.url()}/${mediaEntry.GUID}?token=${login?.watchToken}"
+        val (uri, _) = resolveEntryUri(mediaEntry, escapeForIpc = true)
         val loaded = mpvSock.command(
             "loadfile",
             35,
@@ -306,14 +296,7 @@ class MpvInstance {
         }.getOrNull() ?: return
 
         val (entry, mediaStorage) = viewModel!!.getMediaStorageForEntryID(MpvStatus.current.file, storage)
-
-        val current = entry.entryNumber.toDoubleOrNull() ?: 0.0
-        val entries =
-            mediaStorage.entries.filter {
-                val num = it.entryNumber.toDoubleOrNull() ?: 0.0
-                it.mediaID == mediaStorage.media.GUID && num > current
-            }
-        val next = entries.minByOrNull { it.entryNumber.toDoubleOrNull() ?: 9999.0 } ?: return
+        val next = mediaStorage.entries.findNext(entry, mediaStorage.media) ?: return
 
         if (currentPlayer == null || !currentPlayer!!.mpvSock.command(
                 "show-text",

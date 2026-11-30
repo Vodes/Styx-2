@@ -5,7 +5,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import moe.styx.common.compose.components.anime.AnimeCard
@@ -29,19 +31,7 @@ fun MediaGrid(storage: MainDataViewModelStorage, mediaList: List<Media>, listPos
             }
         }
     }
-    val unseenCountByMediaId = remember(showUnseen, storage.entryList, storage.watchedList) {
-        if (!showUnseen) {
-            emptyMap()
-        } else {
-            val watchedByEntryId = storage.watchedByEntryId
-            storage.entriesByMediaId.mapValues { (_, entries) ->
-                entries.count { entry ->
-                    val watched = watchedByEntryId[entry.GUID.lowercase()]
-                    watched == null || watched.maxProgress < 85F
-                }
-            }
-        }
-    }
+    val unseenCountByMediaId = if (showUnseen) storage.unseenCountByMediaId else emptyMap()
     ScrollToTopContainer(Modifier.fillMaxSize(), scrollableState = listState) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 160.dp),

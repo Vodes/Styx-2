@@ -62,27 +62,11 @@ data class MpvStatus(
             )
             if (new.isAvailable()) {
                 if (current.isAvailable() && !current.file.trim().equals(new.file.trim(), true)) {
-                    val previousEntry = runBlocking { Storage.stores.entryStore.getOrEmpty() }.find { current.file eqI it.GUID }
-                    if (previousEntry != null && current.seconds > 5) {
-                        val watched = MediaWatched(
-                            previousEntry.GUID,
-                            login?.userID ?: "",
-                            currentUnixSeconds(),
-                            current.seconds.toLong(),
-                            current.percentage.toFloat(),
-                            current.percentage.toFloat()
-                        )
-                        launchThreaded {
-                            RequestQueue.updateWatched(watched).first.join()
-                            currentPlayer?.onClose(MpvFinishStatus(0, "", previousEntry.GUID))
-                        }
-                    }
+                    saveWatchedProgress(current) { currentPlayer?.onClose(it) }
                 }
                 current = new
             }
-            Heartbeats.mediaActivity = if (currentPlayer != null && current.file.isNotEmpty() && current.percentage > -1)
-                MediaActivity(current.file, current.seconds.toLong(), !current.paused)
-            else null
+            Heartbeats.mediaActivity = current.toMediaActivity()
 
             if (Main.wasLaunchedInDebug && lastPrint < (currentUnixSeconds() - 4))
                 println(current).also { lastPrint = currentUnixSeconds() }
@@ -96,5 +80,29 @@ data class MpvStatus(
 
     fun isAvailable(): Boolean {
         return file.isNotBlank() && (pos != -1F || file.contains("unavailable", true))
+    }
+
+    fun toMediaActivity(): MediaActivity? {
+        return if (currentPlayer != null && file.isNotEmpty() && percentage > -1)
+            MediaActivity(file, seconds.toLong(), !paused)
+        else null
+    }
+}
+
+internal fun saveWatchedProgress(status: MpvStatus, onSaved: (MpvFinishStatus) -> Unit) {
+    if (status.file.isBlank() || status.seconds <= 5)
+        return
+    val entry = runBlocking { Storage.stores.entryStore.getOrEmpty() }.find { status.file eqI it.GUID } ?: return
+    val watched = MediaWatched(
+        entry.GUID,
+        login?.userID ?: "",
+        currentUnixSeconds(),
+        status.seconds.toLong(),
+        status.percentage.toFloat(),
+        status.percentage.toFloat()
+    )
+    launchThreaded {
+        RequestQueue.updateWatched(watched).first.join()
+        onSaved(MpvFinishStatus(0, "", entry.GUID))
     }
 }

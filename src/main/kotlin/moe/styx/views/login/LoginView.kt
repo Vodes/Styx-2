@@ -20,12 +20,11 @@ import moe.styx.common.compose.http.generateCode
 import moe.styx.common.compose.http.isLoggedIn
 import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.utils.LocalGlobalNavigator
+import moe.styx.common.compose.utils.openURI
 import moe.styx.common.data.CreationResponse
 import moe.styx.views.anime.AnimeOverview
-import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
-import java.net.URI
 
 class LoginView() : Screen {
 
@@ -90,8 +89,7 @@ class LoginView() : Screen {
                 )
             }
             Button(onClick = {
-                if (Desktop.isDesktopSupported())
-                    Desktop.getDesktop().browse(URI(BuildConfig.SITE_URL))
+                openURI(BuildConfig.SITE_URL)
             }, Modifier.padding(10.dp)) {
                 Text("Open ${BuildConfig.SITE}")
             }

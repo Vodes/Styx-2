@@ -13,13 +13,14 @@ import moe.styx.Styx_2.BuildConfig
 import moe.styx.common.compose.extensions.getURL
 import moe.styx.common.compose.files.Stores
 import moe.styx.common.compose.settings
-import moe.styx.common.data.*
+import moe.styx.common.data.Image
+import moe.styx.common.data.Media
+import moe.styx.common.data.MediaEntry
 import moe.styx.common.extension.eqI
 import moe.styx.common.extension.toBoolean
 import moe.styx.common.util.Log
 import moe.styx.common.util.launchGlobal
 import moe.styx.logic.runner.MpvStatus
-import moe.styx.logic.runner.currentPlayer
 
 object DiscordRPC {
     private sealed interface RpcSnapshot {
@@ -115,9 +116,7 @@ object DiscordRPC {
         if (currentIpc == null || !currentIpc.connected)
             return
         val status = MpvStatus.current
-        val mediaActivity = if (currentPlayer != null && status.file.isNotEmpty() && status.percentage > -1)
-            MediaActivity(status.file, status.seconds.toLong(), !status.paused)
-        else null
+        val mediaActivity = status.toMediaActivity()
 
         currentIpc.scope.launch {
             if (errored || ipc !== currentIpc || !currentIpc.connected)

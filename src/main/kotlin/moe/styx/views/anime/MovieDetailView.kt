@@ -11,45 +11,31 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
-import com.dokar.sonner.TextToastAction
-import com.dokar.sonner.Toast
-import com.dokar.sonner.ToastType
 import com.russhwolf.settings.get
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import moe.styx.common.compose.components.anime.*
 import moe.styx.common.compose.components.buttons.FavouriteIconButton
-import moe.styx.common.compose.components.buttons.IconButtonWithTooltip
 import moe.styx.common.compose.components.layout.MainScaffold
 import moe.styx.common.compose.components.misc.OnlineUsersIcon
 import moe.styx.common.compose.extensions.joinAndSyncProgress
+import moe.styx.common.compose.extensions.localizedSynopsis
+import moe.styx.common.compose.extensions.readableSize
 import moe.styx.common.compose.files.Storage
-import moe.styx.common.compose.files.updateList
 import moe.styx.common.compose.http.login
 import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.navigation.ScreenKey
 import moe.styx.common.compose.navigation.rememberNavigatorScreenModel
 import moe.styx.common.compose.settings
-import moe.styx.common.compose.threads.DownloadQueue
 import moe.styx.common.compose.threads.RequestQueue
 import moe.styx.common.compose.utils.LocalGlobalNavigator
-import moe.styx.common.compose.utils.LocalToaster
 import moe.styx.common.compose.viewmodels.MainDataViewModel
-import moe.styx.common.data.MediaEntry
 import moe.styx.common.data.MediaWatched
 import moe.styx.common.extension.currentUnixSeconds
 import moe.styx.common.extension.eqI
-import moe.styx.common.extension.toBoolean
-import moe.styx.common.util.SYSTEMFILES
 import moe.styx.common.util.launchThreaded
-import moe.styx.components.anime.AppendDialog
-import moe.styx.logic.runner.currentPlayer
-import moe.styx.logic.runner.launchMPV
+import moe.styx.components.anime.rememberDesktopPlaybackHandler
 import moe.styx.logic.utils.pushMediaView
-import moe.styx.logic.utils.readableSize
-import moe.styx.logic.utils.removeSomeHTMLTags
-import moe.styx.views.settings.SettingsView
 
 class MovieDetailView(private val mediaID: String) : Screen {
 
@@ -60,7 +46,6 @@ class MovieDetailView(private val mediaID: String) : Screen {
     @Composable
     override fun Content() {
         val nav = LocalGlobalNavigator.current
-        val toaster = LocalToaster.current
         val sm = nav.rememberNavigatorScreenModel("main-vm") { MainDataViewModel() }
         val storage by sm.storageFlow.collectAsState()
         val mediaStorage = remember(mediaID, storage) { sm.getMediaStorageForID(mediaID, storage) }
@@ -94,7 +79,7 @@ class MovieDetailView(private val mediaID: String) : Screen {
         }
 
         MainScaffold(title = mediaStorage.media.name, actions = {
-            OnlineUsersIcon { nav.replace(if (it.isSeries.toBoolean()) AnimeDetailView(it.GUID) else MovieDetailView(it.GUID)) }
+            OnlineUsersIcon { nav.pushMediaView(it, true) }
             MediaPreferencesIconButton(mediaStorage.preferences, mediaStorage.media, sm)
             FavouriteIconButton(mediaStorage.media, sm, storage)
         }) {
@@ -103,26 +88,7 @@ class MovieDetailView(private val mediaID: String) : Screen {
                 Modifier.padding(8.dp).fillMaxSize(),
                 colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                var failedToPlayMessage by remember { mutableStateOf("") }
-                LaunchedEffect(failedToPlayMessage) {
-                    if (failedToPlayMessage.isNotBlank()) {
-                        toaster.show(Toast(failedToPlayMessage, type = ToastType.Error, action = TextToastAction("Open Settings") {
-                            nav.push(SettingsView())
-                        }))
-                        failedToPlayMessage = ""
-                    }
-                }
-                var showAppendDialog by remember { mutableStateOf(false) }
-                if (showAppendDialog && movieEntry != null) {
-                    AppendDialog(movieEntry, sm, Modifier.fillMaxWidth(0.6F), Modifier.align(Alignment.CenterHorizontally), {
-                        showAppendDialog = false
-                    }) { result ->
-                        if (!result.isOK)
-                            failedToPlayMessage = result.message
-                        else
-                            sm.updateData(true).also { job -> result.lastEntry?.let { job.joinAndSyncProgress(it, sm) } }
-                    }
-                }
+                val playEntry = rememberDesktopPlaybackHandler(sm)
 
                 Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
                     StupidImageNameArea(
@@ -134,18 +100,7 @@ class MovieDetailView(private val mediaID: String) : Screen {
                         Column(Modifier.padding(6.dp).widthIn(0.dp, 560.dp).fillMaxWidth()) {
                             Row(Modifier.padding(3.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 IconButton({
-                                    if (movieEntry == null)
-                                        return@IconButton
-                                    if (currentPlayer == null) {
-                                        launchMPV(movieEntry, sm, false) { result ->
-                                            if (!result.isOK)
-                                                failedToPlayMessage = result.message
-                                            else
-                                                sm.updateData(true).also { job -> result.lastEntry?.let { job.joinAndSyncProgress(it, sm) } }
-                                        }
-                                    } else {
-                                        showAppendDialog = true
-                                    }
+                                    movieEntry?.let(playEntry)
                                 }) { Icon(Icons.Filled.PlayArrow, "Play this movie") }
                                 IconButton({
                                     showMediaInfoDialog = !showMediaInfoDialog
@@ -176,7 +131,7 @@ class MovieDetailView(private val mediaID: String) : Screen {
                                 Text(readableFileSize, style = MaterialTheme.typography.bodyMedium)
                             }
                             if (movieEntry != null)
-                                DownloadRow(movieEntry)
+                                MovieDownloadRow(movieEntry, Modifier.padding(8.dp, 5.dp).fillMaxWidth())
                             watched?.let {
                                 WatchedIndicator(it, Modifier.fillMaxWidth().padding(0.dp, 2.dp, 0.dp, 5.dp))
                             }
@@ -187,9 +142,9 @@ class MovieDetailView(private val mediaID: String) : Screen {
                     Text("About", Modifier.padding(6.dp, 2.dp), style = MaterialTheme.typography.titleLarge)
                     MediaGenreListing(mediaStorage.media)
                     val preferGerman = remember { settings["prefer-german-metadata", false] }
-                    val synopsis =
-                        if (!mediaStorage.media.synopsisDE.isNullOrBlank() && preferGerman) mediaStorage.media.synopsisDE else mediaStorage.media.synopsisEN
-                    val cleanedSynopsis = remember(synopsis) { synopsis?.removeSomeHTMLTags() }
+                    val cleanedSynopsis = remember(mediaStorage.media, preferGerman) {
+                        mediaStorage.media.localizedSynopsis(preferGerman)
+                    }
                     if (!cleanedSynopsis.isNullOrBlank())
                         SelectionContainer {
                             Text(cleanedSynopsis, Modifier.padding(6.dp), style = MaterialTheme.typography.bodyMedium)
@@ -203,74 +158,6 @@ class MovieDetailView(private val mediaID: String) : Screen {
                                 true
                             )
                         }
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun DownloadRow(entry: MediaEntry) {
-        val downloadedEntryFlow = remember(entry.GUID) {
-            Storage.stores.downloadedStore.updates
-                .map { list -> list?.find { it.entryID eqI entry.GUID } }
-                .distinctUntilChanged()
-        }
-        val downloadedEntry by downloadedEntryFlow.collectAsState(null)
-        val progressFlow = remember(entry.GUID) {
-            DownloadQueue.currentDownload
-                .map { it?.takeIf { d -> d.entryID eqI entry.GUID } }
-                .distinctUntilChanged()
-        }
-        val progress by progressFlow.collectAsState(null)
-        val isQueuedFlow = remember(entry.GUID) {
-            DownloadQueue.queuedEntries
-                .map { it.contains(entry.GUID) }
-                .distinctUntilChanged()
-        }
-        val isQueued by isQueuedFlow.collectAsState(false)
-        Row(Modifier.padding(8.dp, 5.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val isDownloaded = downloadedEntry != null
-            val activeProgress = progress
-            if (isQueued || activeProgress != null) {
-                if (isQueued) {
-                    Icon(Icons.Default.Downloading, "Queued", modifier = Modifier.size(20.dp))
-                } else {
-                    val progressValue = activeProgress!!.progressPercent.toFloat() / 100
-                    Box {
-                        Icon(Icons.Default.Download, "Downloading", modifier = Modifier.size(14.dp).zIndex(1F).align(Alignment.Center))
-                        CircularProgressIndicator(
-                            { progressValue },
-                            modifier = Modifier.size(23.dp).zIndex(2F).align(Alignment.Center),
-                            trackColor = MaterialTheme.colorScheme.onSurface.copy(0.4F),
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 3.dp
-                        )
-                    }
-                }
-            }
-            if (activeProgress == null) {
-                if (isDownloaded || isQueued) {
-                    IconButtonWithTooltip(Icons.Default.Delete, "Delete") {
-                        if (isQueued) {
-                            launchThreaded {
-                                val currentQueue = DownloadQueue.queuedEntries.value
-                                DownloadQueue.queuedEntries.emit(currentQueue.filterNot { it eqI entry.GUID })
-                            }
-                        }
-                        val currentDownloaded = downloadedEntry
-                        launchThreaded {
-                            if (currentDownloaded != null) {
-                                SYSTEMFILES.delete(currentDownloaded.okioPath)
-                            }
-                            Storage.stores.downloadedStore.updateList { list ->
-                                list.removeAll { it.entryID eqI entry.GUID }
-                            }
-                        }
-                    }
-                } else {
-                    IconButtonWithTooltip(Icons.Default.DownloadForOffline, "Download") {
-                        DownloadQueue.addToQueue(entry)
                     }
                 }
             }

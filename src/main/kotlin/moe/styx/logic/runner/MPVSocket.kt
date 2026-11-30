@@ -47,19 +47,6 @@ class MPVSocket {
         processListeners()
     }
 
-    fun rawCommand(cmd: String): Boolean {
-        var success = true
-        try {
-            synchronized(writeLock) {
-                sysSocket.writeLine("""{ "command": $cmd }""")
-            }
-        } catch (e: Exception) {
-            Log.e("MPV", e) { "Failed to send raw command: $cmd" }
-            success = false
-        }
-        return success
-    }
-
     fun command(command: String, requestID: Int, params: List<Any> = emptyList(), waitForResponse: Boolean = false): Boolean {
         var success = true
         val effectiveRequestId = if (waitForResponse) nextRequestId.getAndIncrement() else requestID

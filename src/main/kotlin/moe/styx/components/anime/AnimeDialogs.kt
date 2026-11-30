@@ -1,29 +1,71 @@
 package moe.styx.components.anime
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import com.dokar.sonner.TextToastAction
+import com.dokar.sonner.Toast
+import com.dokar.sonner.ToastType
+import moe.styx.common.compose.extensions.joinAndSyncProgress
+import moe.styx.common.compose.utils.LocalGlobalNavigator
+import moe.styx.common.compose.utils.LocalToaster
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.data.MediaEntry
 import moe.styx.logic.runner.MpvFinishStatus
+import moe.styx.logic.runner.currentPlayer
 import moe.styx.logic.runner.launchMPV
+import moe.styx.views.settings.SettingsView
 
 @Composable
-fun FailedDialog(message: String, modifier: Modifier = Modifier, buttonModifier: Modifier = Modifier, onDismiss: (Boolean) -> Unit = {}) {
-    AlertDialog(
-        { onDismiss(false) },
-        modifier = modifier,
-        title = { Text("Failed to start player") },
-        text = { Text(message) },
-        dismissButton = {
-            Button({ onDismiss(false) }, modifier = buttonModifier) { Text("OK") }
-        },
-        confirmButton = {
-            Button({ onDismiss(true) }, modifier = buttonModifier) { Text("Open Settings") }
+fun rememberDesktopPlaybackHandler(sm: MainDataViewModel): (MediaEntry) -> Unit {
+    val nav = LocalGlobalNavigator.current
+    val toaster = LocalToaster.current
+    var failedToPlayMessage by remember { mutableStateOf("") }
+    var appendEntry by remember { mutableStateOf<MediaEntry?>(null) }
+
+    LaunchedEffect(failedToPlayMessage) {
+        if (failedToPlayMessage.isNotBlank()) {
+            toaster.show(
+                Toast(
+                    failedToPlayMessage,
+                    type = ToastType.Error,
+                    action = TextToastAction("Open Settings") {
+                        nav.push(SettingsView())
+                    }
+                )
+            )
+            failedToPlayMessage = ""
         }
-    )
+    }
+
+    val onResult: (MpvFinishStatus) -> Unit = { result ->
+        if (!result.isOK) {
+            failedToPlayMessage = result.message
+        } else {
+            sm.updateData(true).also { job -> result.lastEntry?.let { job.joinAndSyncProgress(it, sm) } }
+        }
+    }
+
+    appendEntry?.let { entry ->
+        AppendDialog(
+            entry,
+            sm,
+            Modifier.fillMaxWidth(0.6F),
+            onDismiss = { appendEntry = null },
+            onResult = onResult
+        )
+    }
+
+    return { entry ->
+        if (currentPlayer == null) {
+            launchMPV(entry, sm, false, onResult)
+        } else {
+            appendEntry = entry
+        }
+    }
 }
 
 @Composable

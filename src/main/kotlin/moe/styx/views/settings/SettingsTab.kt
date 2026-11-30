@@ -23,6 +23,8 @@ import moe.styx.common.compose.components.misc.ExpandableSettings
 import moe.styx.common.compose.components.misc.ServerSelection
 import moe.styx.common.compose.components.misc.Toggles
 import moe.styx.common.compose.components.misc.Toggles.settingsContainer
+import moe.styx.common.compose.components.settings.MetadataSettings
+import moe.styx.common.compose.components.settings.TrackingSettings
 import moe.styx.common.compose.extensions.SimpleTab
 import moe.styx.common.compose.http.login
 import moe.styx.common.compose.navigation.*
@@ -34,7 +36,8 @@ import moe.styx.common.isWindows
 import moe.styx.common.util.Log
 import moe.styx.components.misc.MpvVersionAndDownload
 import moe.styx.logic.Files
-import moe.styx.views.settings.sub.*
+import moe.styx.views.settings.sub.AppearanceSettings
+import moe.styx.views.settings.sub.DiscordSettings
 import java.awt.Desktop
 import java.io.File
 

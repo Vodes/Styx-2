@@ -94,7 +94,9 @@ fun main(args: Array<String>) {
         null,
         Files.getCacheDir().absolutePath,
         Files.getDataDir().absolutePath,
-        BuildConfig.VERSION_CHECK_URL
+        BuildConfig.VERSION_CHECK_URL,
+        site = BuildConfig.SITE,
+        siteURL = BuildConfig.SITE_URL
     )
     appConfig = { cachedAppConfig }
     if (settings["discord-rpc", true]) {

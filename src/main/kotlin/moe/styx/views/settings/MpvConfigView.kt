@@ -19,7 +19,6 @@ import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.utils.*
 import moe.styx.common.isWindows
-import moe.styx.common.json
 import moe.styx.common.util.launchThreaded
 import moe.styx.logic.Files
 import moe.styx.logic.utils.generateNewConfig
@@ -175,8 +174,7 @@ class MpvConfigView : Screen {
                 HorizontalDivider(Modifier.fillMaxWidth().padding(12.dp, 8.dp), thickness = 2.dp)
                 Button(
                     {
-                        val prefsToSave = preferences
-                        settings["mpv-preferences"] = json.encodeToString(prefsToSave)
+                        val prefsToSave = preferences.save()
                         launchThreaded { generateNewConfig(pref = prefsToSave) }
                     },
                     Modifier.padding(8.dp),

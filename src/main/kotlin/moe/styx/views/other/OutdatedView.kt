@@ -6,7 +6,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import moe.styx.common.compose.navigation.Screen
 import com.dokar.sonner.*
 import kotlinx.coroutines.delay
 import moe.styx.Styx_2.BuildConfig
@@ -14,6 +13,7 @@ import moe.styx.common.compose.components.AppShapes
 import moe.styx.common.compose.components.layout.MainScaffold
 import moe.styx.common.compose.http.Endpoints
 import moe.styx.common.compose.http.login
+import moe.styx.common.compose.navigation.Screen
 import moe.styx.common.compose.utils.LocalToaster
 import moe.styx.common.compose.utils.openURI
 import moe.styx.common.http.DownloadResult
@@ -69,23 +69,13 @@ class OutdatedView(private val requestedVersion: String? = null) : Screen {
                     Text("Download and open installer")
                 }
             } else {
-                Button({
-                    shouldBeDownloading = true
-                    runDownload("rpm", toaster) { shouldBeDownloading = false }
-                }, enabled = !shouldBeDownloading, modifier = Modifier.padding(12.dp), shape = AppShapes.medium) {
-                    Text("RPM")
-                }
-                Button({
-                    shouldBeDownloading = true
-                    runDownload("deb", toaster) { shouldBeDownloading = false }
-                }, enabled = !shouldBeDownloading, modifier = Modifier.padding(12.dp), shape = AppShapes.medium) {
-                    Text("DEB")
-                }
-                Button({
-                    shouldBeDownloading = true
-                    runDownload("arch", toaster) { shouldBeDownloading = false }
-                }, enabled = !shouldBeDownloading, modifier = Modifier.padding(12.dp), shape = AppShapes.medium) {
-                    Text("Arch")
+                listOf("rpm" to "RPM", "deb" to "DEB", "arch" to "Arch").forEach { (platform, label) ->
+                    Button({
+                        shouldBeDownloading = true
+                        runDownload(platform, toaster) { shouldBeDownloading = false }
+                    }, enabled = !shouldBeDownloading, modifier = Modifier.padding(12.dp), shape = AppShapes.medium) {
+                        Text(label)
+                    }
                 }
             }
         }
@@ -93,7 +83,7 @@ class OutdatedView(private val requestedVersion: String? = null) : Screen {
 
     private fun runDownload(platform: String, toaster: ToasterState, onDone: () -> Unit) = launchThreaded {
         val linuxExt = if (platform == "arch") "pkg.tar.zst" else platform
-        val outFile = File(Files.getDataDir().parentFile, "Installer." + if (isWindows) "msi" else linuxExt)
+        val outFile = File(Files.getAppDir(), "Installer." + if (isWindows) "msi" else linuxExt)
         val result = downloadFileStream(
             Endpoints.DOWNLOAD_BUILD_BASE.url() + "/$platform" + (if (requestedVersion != null) "/$requestedVersion" else "") + "?token=${login?.accessToken}",
             outFile.absolutePath.toPath()

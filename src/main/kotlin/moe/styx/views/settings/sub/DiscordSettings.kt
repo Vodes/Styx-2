@@ -11,7 +11,7 @@ import moe.styx.common.compose.settings
 import moe.styx.logic.DiscordRPC
 
 @Composable
-fun DiscordSettings(modifier: Modifier = Modifier) {
+fun DiscordSettings() {
     var discordRpc by remember { mutableStateOf(settings["discord-rpc", true]) }
     var discordRpcIdle by remember { mutableStateOf(settings["discord-rpc-idle", true]) }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
