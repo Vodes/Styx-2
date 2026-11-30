@@ -52,6 +52,9 @@ jobs:
         with:
           name: checksums.sha384
           path: checksums.sha384
+      - name: "Copy STYX_APP_GUID to file"
+        run: |
+          echo '${{ secrets.STYX_APP_GUID }}' > "./build/compose/binaries/installers/app-guid.txt"
       - name: "Upload installers to copyparty"
         env:
           U2C_PW: ${{ secrets.COPYPARTY_PASS }}

@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.4.21"
 compose = "1.12.2"
-styx-common-compose = "0.6.1"
+styx-common-compose = "0.7.0"
 buildconfig = "6.1.2"
 slf4j-simple = "2.0.20"
 kdiscord-ipc = "0.2.5"
