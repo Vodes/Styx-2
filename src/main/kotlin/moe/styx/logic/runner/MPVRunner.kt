@@ -10,6 +10,7 @@ import moe.styx.common.compose.files.getBlocking
 import moe.styx.common.compose.http.Endpoints
 import moe.styx.common.compose.http.login
 import moe.styx.common.compose.settings
+import moe.styx.common.compose.threads.StyxGateway
 import moe.styx.common.compose.utils.MpvPreferences
 import moe.styx.common.compose.utils.getExecutableFromPath
 import moe.styx.common.compose.viewmodels.MainDataViewModel
@@ -58,6 +59,7 @@ fun launchMPV(entry: MediaEntry, mainDataViewModel: MainDataViewModel, append: B
                     saveWatchedProgress(MpvStatus.current, onClose)
                 }
                 MpvStatus.current = MpvStatus.current.copy(file = "", paused = true)
+                StyxGateway.updateActivity(null)
             }
         }
     } else if (existingPlayer != null) {
@@ -170,25 +172,7 @@ class MpvInstance {
             launchThreaded {
                 printLogs(startedProcess.errorStream)
             }
-            launch(Dispatchers.IO) {
-                try {
-                    onFinish(startedProcess.waitFor())
-                } finally {
-                    mpvSock.closeAllTheThings()
-                    instanceJob.cancel()
-                }
-            }
-            launch(Dispatchers.IO) {
-                while (instanceJob.isActive && (firstPrint || !MpvStatus.current.isAvailable()))
-                    delay(200)
-
-                delay(4000)
-                val startSet = mpvSock.command("set", 11, listOf("start", "0"), waitForResponse = true)
-                if (!startSet)
-                    Log.w("MPV") { "Could not reset start value!" }
-            }
-
-            launch(Dispatchers.IO) {
+            val pollJob = launch(Dispatchers.IO) {
                 while (instanceJob.isActive && firstPrint)
                     delay(200)
                 delay(500)
@@ -211,6 +195,25 @@ class MpvInstance {
                         MpvStatus.updateCurrent(mpvSock.rawDataMap)
                     }
                 }
+            }
+            launch(Dispatchers.IO) {
+                try {
+                    val exitCode = startedProcess.waitFor()
+                    pollJob.cancelAndJoin()
+                    onFinish(exitCode)
+                } finally {
+                    mpvSock.closeAllTheThings()
+                    instanceJob.cancel()
+                }
+            }
+            launch(Dispatchers.IO) {
+                while (instanceJob.isActive && (firstPrint || !MpvStatus.current.isAvailable()))
+                    delay(200)
+
+                delay(4000)
+                val startSet = mpvSock.command("set", 11, listOf("start", "0"), waitForResponse = true)
+                if (!startSet)
+                    Log.w("MPV") { "Could not reset start value!" }
             }
         }
         return true

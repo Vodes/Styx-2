@@ -36,8 +36,8 @@ import moe.styx.common.compose.navigation.Navigator
 import moe.styx.common.compose.navigation.StyxCurrentScreen
 import moe.styx.common.compose.settings
 import moe.styx.common.compose.threads.DownloadQueue
-import moe.styx.common.compose.threads.Heartbeats
 import moe.styx.common.compose.threads.RequestQueue
+import moe.styx.common.compose.threads.StyxGateway
 import moe.styx.common.compose.utils.*
 import moe.styx.common.extension.formattedStrFile
 import moe.styx.common.http.getHttpClient
@@ -45,7 +45,6 @@ import moe.styx.common.util.Log
 import moe.styx.common.util.launchGlobal
 import moe.styx.logic.DiscordRPC
 import moe.styx.logic.Files
-import moe.styx.logic.runner.currentPlayer
 import moe.styx.views.anime.AnimeOverview
 import java.io.File
 import java.io.PrintStream
@@ -104,15 +103,13 @@ fun main(args: Array<String>) {
     }
 
     launchGlobal {
-        Heartbeats.start()
+        StyxGateway.start()
         delay(10000)
         RequestQueue.start()
         DownloadQueue.start()
         while (true) {
             delay(3000)
             DiscordRPC.updateActivity()
-            if (currentPlayer == null)
-                Heartbeats.mediaActivity = null
         }
     }
     Main.useMonoFont.value = settings["mono-font", false]
@@ -204,6 +201,7 @@ fun main(args: Array<String>) {
 
 private fun ApplicationScope.onClose() {
     runCatching { DiscordRPC.clearActivity() }
+    runCatching { StyxGateway.stop() }
     runCatching { sendObject(Endpoints.LOGOUT, "") }
     exitApplication()
 }

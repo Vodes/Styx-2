@@ -5,10 +5,11 @@ import kotlinx.coroutines.runBlocking
 import moe.styx.Main
 import moe.styx.common.compose.files.Storage
 import moe.styx.common.compose.http.login
-import moe.styx.common.compose.threads.Heartbeats
 import moe.styx.common.compose.threads.RequestQueue
+import moe.styx.common.compose.threads.StyxGateway
 import moe.styx.common.data.MediaActivity
 import moe.styx.common.data.MediaWatched
+import moe.styx.common.data.gateway.GatewayActivity
 import moe.styx.common.extension.currentUnixSeconds
 import moe.styx.common.extension.eqI
 import moe.styx.common.util.launchThreaded
@@ -66,7 +67,7 @@ data class MpvStatus(
                 }
                 current = new
             }
-            Heartbeats.mediaActivity = current.toMediaActivity()
+            StyxGateway.updateActivity(current.toGatewayActivity())
 
             if (Main.wasLaunchedInDebug && lastPrint < (currentUnixSeconds() - 4))
                 println(current).also { lastPrint = currentUnixSeconds() }
@@ -82,6 +83,10 @@ data class MpvStatus(
 
     fun toMediaActivity(): MediaActivity? = if (currentPlayer != null && file.isNotEmpty() && percentage > -1)
         MediaActivity(file, seconds.toLong(), !paused)
+    else null
+
+    fun toGatewayActivity(): GatewayActivity? = if (currentPlayer != null && file.isNotEmpty() && percentage > -1)
+        GatewayActivity(file, !paused)
     else null
 }
 
