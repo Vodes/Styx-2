@@ -13,6 +13,16 @@ plugins {
     alias(libs.plugins.buildconfig)
     alias(libs.plugins.compose.hot.reload)
     alias(libs.plugins.dotenv)
+    alias(libs.plugins.ktlint)
+}
+
+ktlint {
+    version.set(libs.versions.ktlint.get())
+    filter {
+        exclude { element ->
+            element.file.invariantSeparatorsPath.contains("/build/generated/")
+        }
+    }
 }
 
 group = "moe.styx"
@@ -185,37 +195,35 @@ tasks.register("packageLinuxInstallers") {
     }
 }
 
-fun getFpmArgs(type: String, architecture: String, appImageDir: File): Array<String> {
-    return arrayOf(
-        "-f",
-        "-s",
-        "dir",
-        "-t",
-        type,
-        "-v",
-        project.version.toString().replace("-", "."),
-        "-a",
-        architecture,
-        "-p",
-        installerOutDir.absolutePath,
-        "--after-remove",
-        cleanupScriptFile.absolutePath,
-        "--before-upgrade",
-        cleanupScriptFile.absolutePath,
-        "--name",
-        "styx-2",
-        "--license",
-        "mpl-2.0",
-        "-m",
-        "Vodes & Styx contributors",
-        "--vendor",
-        "Vodes & Styx contributors",
-        "--url",
-        envVars.getOrThrow("STYX_SITEURL"),
-        "${appImageDir.absolutePath}/.=/opt/$optName",
-        "${desktopFile.absolutePath}=/usr/share/applications/"
-    )
-}
+fun getFpmArgs(type: String, architecture: String, appImageDir: File): Array<String> = arrayOf(
+    "-f",
+    "-s",
+    "dir",
+    "-t",
+    type,
+    "-v",
+    project.version.toString().replace("-", "."),
+    "-a",
+    architecture,
+    "-p",
+    installerOutDir.absolutePath,
+    "--after-remove",
+    cleanupScriptFile.absolutePath,
+    "--before-upgrade",
+    cleanupScriptFile.absolutePath,
+    "--name",
+    "styx-2",
+    "--license",
+    "mpl-2.0",
+    "-m",
+    "Vodes & Styx contributors",
+    "--vendor",
+    "Vodes & Styx contributors",
+    "--url",
+    envVars.getOrThrow("STYX_SITEURL"),
+    "${appImageDir.absolutePath}/.=/opt/$optName",
+    "${desktopFile.absolutePath}=/usr/share/applications/"
+)
 
 fun createNecessaryInstallerFiles() {
     desktopFile.writeText(
@@ -229,9 +237,9 @@ fun createNecessaryInstallerFiles() {
         Type=Application
         Categories=AudioVideo;Video
         MimeType=
-    """.trimIndent()
+        """.trimIndent()
     )
-    cleanupScriptFile.writeText("rm -rf /opt/${optName} ; rm -f /usr/share/applications/${desktopFile.name}")
+    cleanupScriptFile.writeText("rm -rf /opt/$optName ; rm -f /usr/share/applications/${desktopFile.name}")
 }
 
 fun getExecutableFromPath(name: String): File? {

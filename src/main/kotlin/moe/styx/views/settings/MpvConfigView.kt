@@ -62,7 +62,7 @@ class MpvConfigView : Screen {
                             You can also create custom configs that will be persisted through mpv updates by creating files at:
                             $customMpvPath
                             $customInputPath
-                            """.trimIndent(),
+                                """.trimIndent(),
                                 modifier = Modifier.padding(8.dp, 4.dp),
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -105,13 +105,16 @@ class MpvConfigView : Screen {
                             style = MaterialTheme.typography.titleMedium
                         )
                         Toggles.ContainerSwitch(
-                            "Prefer German subtitles", value = preferences.preferGerman,
+                            "Prefer German subtitles",
+                            value = preferences.preferGerman,
                         ) { preferences = preferences.copy(preferGerman = it) }
                         Toggles.ContainerSwitch(
-                            "Prefer German dub", value = preferences.preferDeDub,
+                            "Prefer German dub",
+                            value = preferences.preferDeDub,
                         ) { preferences = preferences.copy(preferDeDub = it) }
                         Toggles.ContainerSwitch(
-                            "Prefer English dub", value = preferences.preferEnDub,
+                            "Prefer English dub",
+                            value = preferences.preferEnDub,
                         ) { preferences = preferences.copy(preferEnDub = it) }
                         Spacer(Modifier.height(3.dp))
                     }
@@ -136,7 +139,10 @@ class MpvConfigView : Screen {
                             ) { preferences = preferences.copy(debandIterations = it) }
                         }
                         Toggles.ContainerRadioSelect(
-                            "Profile", MpvDesc.profileDescription, value = preferences.profile, choices = profileChoices,
+                            "Profile",
+                            MpvDesc.profileDescription,
+                            value = preferences.profile,
+                            choices = profileChoices,
                         ) { preferences = preferences.copy(profile = it) }
 
                         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
@@ -157,16 +163,26 @@ class MpvConfigView : Screen {
                         }
 
                         Toggles.ContainerRadioSelect(
-                            "GPU-API", MpvDesc.gpuAPI, value = preferences.gpuAPI, choices = gpuApiChoices,
+                            "GPU-API",
+                            MpvDesc.gpuAPI,
+                            value = preferences.gpuAPI,
+                            choices = gpuApiChoices,
                         ) { preferences = preferences.copy(gpuAPI = it) }
                         Toggles.ContainerRadioSelect(
-                            "Video Output Driver", MpvDesc.outputDriver, value = preferences.videoOutputDriver, choices = videoOutputDriverChoices,
+                            "Video Output Driver",
+                            MpvDesc.outputDriver,
+                            value = preferences.videoOutputDriver,
+                            choices = videoOutputDriverChoices,
                         ) { preferences = preferences.copy(videoOutputDriver = it) }
                         Toggles.ContainerSwitch(
-                            "Force Downmix Algorithm", MpvDesc.downmix, value = preferences.customDownmix,
+                            "Force Downmix Algorithm",
+                            MpvDesc.downmix,
+                            value = preferences.customDownmix,
                         ) { preferences = preferences.copy(customDownmix = it) }
                         Toggles.ContainerSwitch(
-                            "Force 10bit Dithering", MpvDesc.dither10bit, value = preferences.dither10bit,
+                            "Force 10bit Dithering",
+                            MpvDesc.dither10bit,
+                            value = preferences.dither10bit,
                         ) { preferences = preferences.copy(dither10bit = it) }
                         Spacer(Modifier.height(3.dp))
                     }

@@ -49,9 +49,7 @@ class WinPipe(val path: String) : Pipe() {
         currentWriter.flush()
     }
 
-    override fun readLine(): String? {
-        return reader?.readLine()
-    }
+    override fun readLine(): String? = reader?.readLine()
 
     override fun close() {
         runCatching {

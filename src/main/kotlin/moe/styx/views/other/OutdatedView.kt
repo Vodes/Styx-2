@@ -54,7 +54,6 @@ class OutdatedView(private val requestedVersion: String? = null) : Screen {
         }
     }
 
-
     @Suppress("NAME_SHADOWING")
     @Composable
     fun ColumnScope.DownloadButtons(shouldBeDownloading: MutableState<Boolean>) {
@@ -85,7 +84,8 @@ class OutdatedView(private val requestedVersion: String? = null) : Screen {
         val linuxExt = if (platform == "arch") "pkg.tar.zst" else platform
         val outFile = File(Files.getAppDir(), "Installer." + if (isWindows) "msi" else linuxExt)
         val result = downloadFileStream(
-            Endpoints.DOWNLOAD_BUILD_BASE.url() + "/$platform" + (if (requestedVersion != null) "/$requestedVersion" else "") + "?token=${login?.accessToken}",
+            Endpoints.DOWNLOAD_BUILD_BASE.url() + "/$platform" + (if (requestedVersion != null) "/$requestedVersion" else "") +
+                "?token=${login?.accessToken}",
             outFile.absolutePath.toPath()
         )
         if (result !in arrayOf(DownloadResult.OK, DownloadResult.AbortExists)) {

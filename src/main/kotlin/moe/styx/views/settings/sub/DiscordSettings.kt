@@ -33,7 +33,9 @@ fun DiscordSettings() {
         Toggles.ContainerSwitch(
             "Show RPC when idle",
             "Disabling this means the discord status will only show while you're watching something.",
-            value = discordRpcIdle, modifier = Modifier.weight(1f), paddingValues = Toggles.rowEndPadding
+            value = discordRpcIdle,
+            modifier = Modifier.weight(1f),
+            paddingValues = Toggles.rowEndPadding
         ) {
             discordRpcIdle = it
             settings["discord-rpc-idle"] = it

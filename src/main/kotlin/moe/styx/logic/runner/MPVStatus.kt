@@ -78,15 +78,11 @@ data class MpvStatus(
     val seconds: Int
         get() = pos.roundToInt()
 
-    fun isAvailable(): Boolean {
-        return file.isNotBlank() && (pos != -1F || file.contains("unavailable", true))
-    }
+    fun isAvailable(): Boolean = file.isNotBlank() && (pos != -1F || file.contains("unavailable", true))
 
-    fun toMediaActivity(): MediaActivity? {
-        return if (currentPlayer != null && file.isNotEmpty() && percentage > -1)
-            MediaActivity(file, seconds.toLong(), !paused)
-        else null
-    }
+    fun toMediaActivity(): MediaActivity? = if (currentPlayer != null && file.isNotEmpty() && percentage > -1)
+        MediaActivity(file, seconds.toLong(), !paused)
+    else null
 }
 
 internal fun saveWatchedProgress(status: MpvStatus, onSaved: (MpvFinishStatus) -> Unit) {

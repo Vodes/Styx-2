@@ -148,7 +148,6 @@ fun SettingsViewComponent() {
     }
 }
 
-
 @Composable
 fun LoggedInComponent(nav: Navigator) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

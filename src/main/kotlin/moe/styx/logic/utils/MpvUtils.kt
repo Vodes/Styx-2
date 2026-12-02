@@ -143,9 +143,9 @@ object MpvUtils {
             val version = response.bodyAsText().trim()
             val confDir = Files.getMpvConfDir()
             val hasValidBundle = Files.getMpvDir().exists() &&
-                    confDir.exists() &&
-                    File(confDir, "base.conf").exists() &&
-                    File(confDir, "input_base.conf").exists()
+                confDir.exists() &&
+                File(confDir, "base.conf").exists() &&
+                File(confDir, "input_base.conf").exists()
 
             if (settings["mpv-version", "None"].trim() eqI version && hasValidBundle) {
                 if (!File(confDir, "mpv.conf").exists() || !File(confDir, "input.conf").exists()) {
@@ -193,4 +193,3 @@ object MpvUtils {
         }
     }
 }
-

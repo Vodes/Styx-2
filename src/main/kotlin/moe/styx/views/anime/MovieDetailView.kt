@@ -42,7 +42,6 @@ class MovieDetailView(private val mediaID: String) : Screen {
     override val key: ScreenKey
         get() = mediaID
 
-
     @Composable
     override fun Content() {
         val nav = LocalGlobalNavigator.current

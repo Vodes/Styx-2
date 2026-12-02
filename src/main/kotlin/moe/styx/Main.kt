@@ -187,7 +187,8 @@ fun main(args: Array<String>) {
                                     }
                                 }
                                 StyxCurrentScreen(
-                                    navigator, slideAnimationSpec = spring(
+                                    navigator,
+                                    slideAnimationSpec = spring(
                                         stiffness = Spring.StiffnessMedium,
                                         visibilityThreshold = IntOffset.VisibilityThreshold
                                     )

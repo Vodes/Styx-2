@@ -146,7 +146,8 @@ class AnimeOverview() : Screen {
             RailNavItem(scheduleTab)
             Spacer(Modifier.weight(1f))
             RailNavItem(
-                settingsTab, colors = NavigationRailItemDefaults.colors(
+                settingsTab,
+                colors = NavigationRailItemDefaults.colors(
                     unselectedIconColor = MaterialTheme.colorScheme.onSurface,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurface,
                     selectedIconColor = MaterialTheme.colorScheme.onSecondary,
@@ -157,7 +158,6 @@ class AnimeOverview() : Screen {
             Spacer(Modifier.height(5.dp))
         }
     }
-
 
     @Composable
     private fun RailNavItem(tab: Tab, colors: NavigationRailItemColors? = null) {

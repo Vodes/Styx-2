@@ -80,9 +80,7 @@ class MpvInstance {
     var onClose: (MpvFinishStatus) -> Unit = {}
     var viewModel: MainDataViewModel? = null
 
-    fun createScope(): CoroutineScope {
-        return CoroutineScope(instanceJob)
-    }
+    fun createScope(): CoroutineScope = CoroutineScope(instanceJob)
 
     private fun clearCurrentPlayerIfSelf() {
         synchronized(playerLock) {
@@ -252,11 +250,13 @@ class MpvInstance {
                     launchThreaded {
                         delay(100)
                         val ready = withTimeoutOrNull(15_000L) {
-                            while (currentPlayer === this@MpvInstance && (!MpvStatus.current.isAvailable() || !MpvStatus.current.file.equals(
-                                    mediaEntry.GUID,
-                                    true
-                                ))
-                            )
+                            while (currentPlayer === this@MpvInstance && (
+                                    !MpvStatus.current.isAvailable() || !MpvStatus.current.file.equals(
+                                        mediaEntry.GUID,
+                                        true
+                                    )
+                                    )
+                                )
                                 delay(350)
                             currentPlayer === this@MpvInstance
                         } ?: false
@@ -314,5 +314,3 @@ class MpvInstance {
         }
     }
 }
-
-
