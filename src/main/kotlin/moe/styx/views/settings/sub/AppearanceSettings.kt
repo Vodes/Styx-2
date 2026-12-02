@@ -1,25 +1,16 @@
 package moe.styx.views.settings.sub
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.russhwolf.settings.get
 import com.russhwolf.settings.set
 import moe.styx.Main.densityScale
 import moe.styx.Main.isUiModeDark
 import moe.styx.Main.useMonoFont
-import moe.styx.common.compose.components.AppShapes
-import moe.styx.common.compose.components.buttons.IconButtonWithTooltip
 import moe.styx.common.compose.components.misc.Toggles
 import moe.styx.common.compose.settings
 
@@ -59,26 +50,22 @@ fun AppearanceSettings() {
 }
 
 @Composable
-fun WindowScaleSetting(modifier: Modifier = Modifier) {
+fun WindowScaleSetting(modifier: Modifier = Modifier.fillMaxWidth()) {
     var densityScale by remember { densityScale }
-    Row(
-        modifier.padding(8.dp, 4.dp).clip(AppShapes.large).background(MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp)),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.padding(10.dp).weight(1f), horizontalAlignment = Alignment.Start) {
-            Text("Window Scale: $densityScale", style = MaterialTheme.typography.bodyLarge)
+    Toggles.ContainerStepper(
+        title = "Window Scale: $densityScale",
+        modifier = modifier,
+        decreaseTooltip = "Decrease Scale",
+        increaseTooltip = "Increase Scale",
+        onDecrease = {
+            val newScale = densityScale - 0.25f
+            settings["density-scale"] = newScale
+            densityScale = newScale
+        },
+        onIncrease = {
+            val newScale = densityScale + 0.25f
+            settings["density-scale"] = newScale
+            densityScale = newScale
         }
-        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            IconButtonWithTooltip(Icons.Outlined.Remove, "Decrease Scale") {
-                val newScale = densityScale - 0.25f
-                settings["density-scale"] = newScale
-                densityScale = newScale
-            }
-            IconButtonWithTooltip(Icons.Outlined.Add, "Increase Scale") {
-                val newScale = densityScale + 0.25f
-                settings["density-scale"] = newScale
-                densityScale = newScale
-            }
-        }
-    }
+    )
 }
