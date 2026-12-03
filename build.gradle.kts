@@ -118,6 +118,8 @@ nucleus.application {
         linux {
             packageName = "styx-2"
             packageVersion = project.version.toString()
+            // Nucleus uses these desktop entries for every Linux package format.
+            appImage.desktopEntries = mapOf("Name" to project.name)
             iconFile.set(project.file("src/main/resources/icons/icon.png"))
             appCategory = "AudioVideo;Video"
             debMaintainer = "Vodes & Styx contributors"
