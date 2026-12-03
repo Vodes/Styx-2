@@ -1,8 +1,5 @@
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
 import io.github.klahap.dotenv.DotEnvBuilder
-import org.gradle.process.ExecOperations
-import java.nio.file.Paths
-import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -102,8 +99,9 @@ nucleus.application {
     nativeDistributions {
         modules(*jlinkModules)
         enableAotCache = true
-        targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
+        targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Pacman)
         packageName = "Styx 2"
+        description = "Your friendly neighborhood anime streaming service"
         copyright = "© 2026 Vodes & Styx contributors. All rights reserved."
         vendor = "Vodes & Styx contributors"
         homepage = envVars.getOrThrow("STYX_SITEURL")
@@ -118,9 +116,12 @@ nucleus.application {
             }
         }
         linux {
+            packageName = "styx-2"
             packageVersion = project.version.toString().replace("-", ".")
             iconFile.set(project.file("src/main/resources/icons/icon.png"))
-            menuGroup = "AudioVideo;Video"
+            appCategory = "AudioVideo;Video"
+            debMaintainer = "Vodes & Styx contributors"
+            rpmLicenseType = "MPL-2.0"
             shortcut = true
         }
         macOS {
@@ -157,112 +158,4 @@ buildConfig {
 
 kotlin {
     jvmToolchain(25)
-}
-
-val optName by lazy { project.name.replace(" ", "-").lowercase() }
-val desktopFile by lazy { File(projectDir, "${project.name.replace(" ", "-")}.desktop") }
-val cleanupScriptFile by lazy { File(projectDir, "cleanup.sh") }
-val buildDir by lazy { File(projectDir, "build") }
-val installerOutDir by lazy { Paths.get(buildDir.absolutePath, "compose", "binaries", "installers").toFile().also { it.mkdirs() } }
-
-interface PackagingExecOperations {
-    @get:Inject val execOperations: ExecOperations
-}
-
-tasks.register("packageLinuxInstallers") {
-    val execOperations = objects.newInstance<PackagingExecOperations>().execOperations
-    dependsOn("packageReleaseUberJarForCurrentOS")
-    doLast {
-        val uberJar = Paths.get(buildDir.absolutePath, "compose", "jars").toFile().walkTopDown().find {
-            it.isFile && it.name.endsWith("-release.jar", true) && it.name.startsWith(project.name, true)
-        } ?: throw Exception("Could not find UberJar!")
-        val icon = Paths.get(projectDir.absolutePath, "src").toFile().walkTopDown().find { it.isFile && it.name.equals("icon.png") }
-            ?: throw Exception("Could not find app icon!")
-        val portableDir = Paths.get(buildDir.absolutePath, "compose", "binaries", "portable").toFile().also { it.mkdirs() }
-        uberJar.copyTo(File(portableDir, "$optName-all.jar"), overwrite = true)
-        icon.copyTo(File(portableDir, "icon.png"), overwrite = true)
-        val jlinkExe =
-            getExecutableFromPath("jlink") ?: throw Exception("Please install jlink! It should be in some jdk development package on your distro.")
-        execOperations.exec {
-            executable = jlinkExe.absolutePath
-            args = listOf(
-                "--add-modules",
-                jlinkModules.joinToString(","),
-                "-G",
-                "--no-header-files",
-                "--no-man-pages",
-                "--compress",
-                "zip-6",
-                "--output",
-                File(portableDir, "jvm").absolutePath
-            )
-        }
-        val fpmExe = getExecutableFromPath("fpm") ?: throw Exception("Please install fpm! https://fpm.readthedocs.io/en/v1.14.0/index.html")
-        createNecessaryInstallerFiles()
-        val types = listOf("rpm", "deb", "pacman")
-        types.forEach {
-            execOperations.exec {
-                executable = fpmExe.absolutePath
-                args(*getFpmArgs(it, "x86_64", portableDir))
-            }
-        }
-    }
-}
-
-fun getFpmArgs(type: String, architecture: String, appImageDir: File): Array<String> = arrayOf(
-    "-f",
-    "-s",
-    "dir",
-    "-t",
-    type,
-    "-v",
-    project.version.toString().replace("-", "."),
-    "-a",
-    architecture,
-    "-p",
-    installerOutDir.absolutePath,
-    "--after-remove",
-    cleanupScriptFile.absolutePath,
-    "--before-upgrade",
-    cleanupScriptFile.absolutePath,
-    "--name",
-    "styx-2",
-    "--license",
-    "mpl-2.0",
-    "-m",
-    "Vodes & Styx contributors",
-    "--vendor",
-    "Vodes & Styx contributors",
-    "--url",
-    envVars.getOrThrow("STYX_SITEURL"),
-    "${appImageDir.absolutePath}/.=/opt/$optName",
-    "${desktopFile.absolutePath}=/usr/share/applications/"
-)
-
-fun createNecessaryInstallerFiles() {
-    desktopFile.writeText(
-        """
-        [Desktop Entry]
-        Name=${project.name}
-        Comment=Your friendly neighborhood anime streaming service
-        Exec=bash -c "/opt/$optName/jvm/bin/java --enable-native-access=ALL-UNNAMED -Xmx1250M -Xms128M -jar /opt/$optName/$optName-all.jar"
-        Icon=/opt/$optName/icon.png
-        Terminal=false
-        Type=Application
-        Categories=AudioVideo;Video
-        MimeType=
-        """.trimIndent()
-    )
-    cleanupScriptFile.writeText("rm -rf /opt/$optName ; rm -f /usr/share/applications/${desktopFile.name}")
-}
-
-fun getExecutableFromPath(name: String): File? {
-    var name = name
-    val isWindows = System.getProperty("os.name").contains("win", true)
-    if (isWindows && !name.contains(".exe"))
-        name = "$name.exe"
-    val pathDirs = System.getenv("PATH").split(File.pathSeparator)
-        .map { File(it) }.filter { it.exists() && it.isDirectory }
-
-    return pathDirs.flatMap { it.listFiles()?.asList() ?: listOf() }.find { (if (isWindows) it.name else it.nameWithoutExtension).equals(name, true) }
 }

@@ -31,37 +31,39 @@ jobs:
           distribution: "temurin"
           java-version: "25"
           cache: "gradle"
-      - name: Setup Ruby (for fpm)
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-      - name: Install fpm and bsdtar
+      - name: "Install Linux packaging & Xvfb tools"
         run: |
-          gem install fpm
-          sudo apt install -y libarchive-tools
-      - name: "Build UberJar, RPM, DEB & PKG (for Arch)"
+          sudo apt-get update
+          sudo apt-get install -y xvfb rpm fakeroot libarchive-tools libgtk-3-0 libegl1 libgl1 libgl1-mesa-dri
+      - name: "Build DEB, RPM & Pacman packages"
         env:
           JAVA_HOME: ${{ steps.java.outputs.path }}
         run: |
           chmod u+x ./gradlew
-          ./gradlew packageLinuxInstallers
+          ./gradlew packageReleaseDistributionForCurrentOS
+      - name: "Build UberJar"
+        env:
+          JAVA_HOME: ${{ steps.java.outputs.path }}
+        run: |
+          ./gradlew packageReleaseUberJarForCurrentOS
       - name: "Print and save sha384 for binaries"
-        run: find ./build/compose -type f \( -iname Styx\*linux\*.jar -o -iname \*.deb -o -iname \*.rpm -o -iname \*.pkg.tar.zst \) -exec shasum -a 384 {} \; | tee checksums.sha384
+        run: find ./build/compose -type f \( -iname 'Styx*linux*.jar' -o -iname '*.deb' -o -iname '*.rpm' -o -iname '*.pacman' \) -exec shasum -a 384 {} \; | tee checksums.sha384
       - name: "Upload checksum file"
         uses: actions/upload-artifact@v7
         with:
           name: checksums.sha384
           path: checksums.sha384
-      - name: "Copy STYX_APP_GUID to file"
+      - name: "Stage Linux installers for upload"
         run: |
-          echo '${{ secrets.STYX_APP_GUID }}' > "./build/compose/binaries/installers/app-guid.txt"
+          mkdir -p ./build/compose/binaries/upload
+          find ./build/compose/binaries/main-release -maxdepth 2 -type f \( -iname '*.deb' -o -iname '*.rpm' -o -iname '*.pacman' \) -exec cp -v {} ./build/compose/binaries/upload/ \;
       - name: "Upload installers to copyparty"
         env:
           U2C_PW: ${{ secrets.COPYPARTY_PASS }}
           COPYPARTY_ROOT: ${{ secrets.COPYPARTY_STYX_ROOT }}
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          uv run -p 3.12 "$U2C_SCRIPT" "$COPYPARTY_ROOT/builds/$RELEASE_VERSION/linux/binaries" "./build/compose/binaries/installers/"
+          uv run -p 3.12 "$U2C_SCRIPT" "$COPYPARTY_ROOT/builds/$RELEASE_VERSION/linux/binaries" "./build/compose/binaries/upload/"
       - name: "Upload jars to copyparty"
         env:
           U2C_PW: ${{ secrets.COPYPARTY_PASS }}
