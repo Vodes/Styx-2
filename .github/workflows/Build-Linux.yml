@@ -39,8 +39,9 @@ jobs:
         env:
           JAVA_HOME: ${{ steps.java.outputs.path }}
         run: |
-          chmod u+x ./gradlew
-          ./gradlew packageReleaseDistributionForCurrentOS
+          chmod u+x ./gradlew .github/scripts/pacman-packaging-node.cjs
+          ./gradlew packageReleaseDistributionForCurrentOS \
+            "-Pcompose.electronBuilder.nodePath=$PWD/.github/scripts/pacman-packaging-node.cjs"
       - name: "Build UberJar"
         env:
           JAVA_HOME: ${{ steps.java.outputs.path }}

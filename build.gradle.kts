@@ -23,11 +23,11 @@ ktlint {
 }
 
 group = "moe.styx"
-version = "0.2.2-rc1"
+version = "0.2.3-rc1"
 
 // Necessary to have working Windows installers for rc/beta/etc versions.
 // Count up by one for every release until a new MINOR version bump.
-val subVersionClassifier = 7
+val subVersionClassifier = 8
 
 repositories {
     google()
@@ -117,7 +117,7 @@ nucleus.application {
         }
         linux {
             packageName = "styx-2"
-            packageVersion = project.version.toString().replace("-", ".")
+            packageVersion = project.version.toString()
             iconFile.set(project.file("src/main/resources/icons/icon.png"))
             appCategory = "AudioVideo;Video"
             debMaintainer = "Vodes & Styx contributors"
