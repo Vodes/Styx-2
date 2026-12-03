@@ -23,11 +23,11 @@ ktlint {
 }
 
 group = "moe.styx"
-version = "0.2.3-rc1"
+version = "0.2.3"
 
 // Necessary to have working Windows installers for rc/beta/etc versions.
-// Count up by one for every release until a new MINOR version bump.
-val subVersionClassifier = 8
+// Count up by one for every release until a new PATCH version bump.
+val subVersionClassifier = 0
 
 repositories {
     google()
