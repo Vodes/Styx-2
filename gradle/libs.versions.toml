@@ -1,13 +1,14 @@
 [versions]
 kotlin = "2.4.21"
-compose = "1.12.2"
-styx-common-compose = "0.7.2"
+compose = "1.13.0"
+compose-material-icons = "1.7.3"
+nucleus = "3.0.1"
+styx-common-compose = "0.7.3"
 buildconfig = "6.1.2"
 slf4j-simple = "2.0.20"
 kdiscord-ipc = "0.2.5"
 junix = "2.11.1"
 zip4j = "2.11.6"
-coroutines = "1.11.0"
 hot-reload = "1.3.0"
 dotenv = "1.1.3"
 ktlintPlugin = "14.2.0"
@@ -19,14 +20,22 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 compose = { id = "org.jetbrains.compose", version.ref = "compose" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose-hot-reload = { id = "org.jetbrains.compose.hot-reload", version.ref = "hot-reload" }
+nucleus = { id = "dev.nucleusframework", version.ref = "nucleus" }
 buildconfig = { id = "com.github.gmazzo.buildconfig", version.ref = "buildconfig" }
 dotenv = { id = "io.github.klahap.dotenv", version.ref = "dotenv" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintPlugin" }
 
 [libraries]
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose" }
+compose-material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "compose-material-icons" }
+nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
+nucleus-window-runtime = { module = "dev.nucleusframework:nucleus.window-runtime", version.ref = "nucleus" }
+nucleus-window-material3 = { module = "dev.nucleusframework:nucleus.window-material3", version.ref = "nucleus" }
 zip4j = { module = "net.lingala.zip4j:zip4j", version.ref = "zip4j" }
 kdiscord-ipc = { module = "com.github.caoimhebyrne:KDiscordIPC", version.ref = "kdiscord-ipc" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j-simple" }
 junixsocket = { module = "com.kohlschutter.junixsocket:junixsocket-core", version.ref = "junix" }
-coroutines-core-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 styx-common-compose = { module = "moe.styx:styx-common-compose", version.ref = "styx-common-compose" }

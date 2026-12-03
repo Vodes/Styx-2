@@ -28,8 +28,8 @@ jobs:
         id: java
         uses: actions/setup-java@v6
         with:
-          distribution: "jetbrains"
-          java-version: "21"
+          distribution: "temurin"
+          java-version: "25"
           cache: "gradle"
       - name: "Build Msi"
         env:
@@ -51,13 +51,19 @@ jobs:
         with:
           name: checksums.sha384
           path: checksums.sha384
+      - name: "Stage MSI binaries for upload"
+        shell: pwsh
+        run: |
+          $stage = ".\build\compose\binaries\upload\msi"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Path ".\build\compose\binaries\main-release\msi\*.msi" -Destination $stage -Force
       - name: "Upload binaries to copyparty"
         env:
           U2C_PW: ${{ secrets.COPYPARTY_PASS }}
           COPYPARTY_ROOT: ${{ secrets.COPYPARTY_STYX_ROOT }}
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          uv run -p 3.12 "$env:U2C_SCRIPT" "$env:COPYPARTY_ROOT/builds/$env:RELEASE_VERSION/win/binaries" "./build/compose/binaries/main-release/"
+          uv run -p 3.12 "$env:U2C_SCRIPT" "$env:COPYPARTY_ROOT/builds/$env:RELEASE_VERSION/win/binaries" "./build/compose/binaries/upload/"
 
       - name: "Upload jars to copyparty"
         env:

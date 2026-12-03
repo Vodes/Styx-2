@@ -1,7 +1,6 @@
+import dev.nucleusframework.desktop.application.dsl.TargetFormat
 import io.github.klahap.dotenv.DotEnvBuilder
 import org.gradle.process.ExecOperations
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
-import org.jetbrains.kotlin.compose.compiler.gradle.ComposeFeatureFlag
 import java.nio.file.Paths
 import javax.inject.Inject
 
@@ -10,6 +9,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.nucleus)
     alias(libs.plugins.buildconfig)
     alias(libs.plugins.compose.hot.reload)
     alias(libs.plugins.dotenv)
@@ -42,13 +42,21 @@ repositories {
     maven("https://repo.styx.moe/snapshots")
 }
 
-dependencies {
-    implementation(libs.coroutines.core.swing)
+configurations.configureEach {
+    // oshi-core brings jna-jpms; exclude non-JPMS jna pulled by mordant-jvm-jna to avoid duplicate classes when ProGuard joins jars
+    exclude(group = "net.java.dev.jna", module = "jna")
+}
 
-    // Compose Stuff
-    implementation(compose.desktop.currentOs)
-    implementation(compose.material3)
-    implementation(compose.materialIconsExtended)
+dependencies {
+    // Compose & Nucleus
+    implementation(libs.compose.runtime)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.extended)
+    implementation(libs.nucleus.application)
+    implementation(libs.nucleus.window.runtime)
+    implementation(libs.nucleus.window.material3)
 
     // Misc
     implementation(libs.slf4j.simple)
@@ -58,6 +66,11 @@ dependencies {
 
     // Styx
     implementation(libs.styx.common.compose)
+}
+
+val envVars = DotEnvBuilder.dotEnv {
+    addSystemEnv()
+    addFileIfExists("$rootDir/.env")
 }
 
 val jlinkModules = arrayOf(
@@ -73,55 +86,59 @@ val jlinkModules = arrayOf(
     "jdk.crypto.ec"
 )
 
-compose.desktop {
-    application {
-        mainClass = "moe.styx.MainKt"
-        jvmArgs += listOf("-Xmx1250M", "-Xms128M")
-        buildTypes.release.proguard {
-            configurationFiles.from(project.file("proguard.rules"))
+nucleus.application {
+    mainClass = "moe.styx.MainKt"
+    jvmArgs += listOf("-Xmx1250M", "-Xms128M")
+    nucleusOptimization = true
+    nucleusOptimization {
+        lastJdk = false
+    }
+    buildTypes.release.proguard {
+        isEnabled = true
+        optimize = false
+        consumerRules = true
+        configurationFiles.from(project.file("proguard.rules"))
+    }
+    nativeDistributions {
+        modules(*jlinkModules)
+        enableAotCache = true
+        targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
+        packageName = "Styx 2"
+        copyright = "© 2026 Vodes & Styx contributors. All rights reserved."
+        vendor = "Vodes & Styx contributors"
+        homepage = envVars.getOrThrow("STYX_SITEURL")
+        licenseFile.set(project.file("LICENSE"))
+        windows {
+            packageVersion = project.version.toString().split("-")[0] + subVersionClassifier.toString().padStart(4, '0')
+            upgradeUuid = envVars["STYX_APP_GUID"]
+            iconFile.set(project.file("src/main/resources/icons/icon.ico"))
+            msi {
+                perMachine = true
+                oneClick = false
+            }
         }
-        nativeDistributions {
-            modules(*jlinkModules)
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
-            packageName = "Styx 2"
-            copyright = "© 2024 Vodes & Styx contributors. All rights reserved."
-            vendor = "Vodes & Styx contributors"
-            licenseFile.set(project.file("LICENSE"))
-            windows {
-                packageVersion = project.version.toString().split("-")[0] + subVersionClassifier.toString().padStart(4, '0')
-                menuGroup = "Styx"
-                upgradeUuid = System.getenv("STYX_APP_GUID")
-                iconFile.set(project.file("src/main/resources/icons/icon.ico"))
-            }
-            linux {
-                packageVersion = project.version.toString().replace("-", ".")
-                iconFile.set(project.file("src/main/resources/icons/icon.png"))
-                menuGroup = "AudioVideo;Video"
-                shortcut = true
-            }
-            macOS {
-                packageVersion = project.version.toString().let {
-                    if (it.startsWith("0.")) it.replaceFirst("0.", "1.") else it
-                }.split("-")[0]
+        linux {
+            packageVersion = project.version.toString().replace("-", ".")
+            iconFile.set(project.file("src/main/resources/icons/icon.png"))
+            menuGroup = "AudioVideo;Video"
+            shortcut = true
+        }
+        macOS {
+            bundleID = "moe.styx.styx2"
+            packageVersion = project.version.toString().let {
+                if (it.startsWith("0.")) it.replaceFirst("0.", "1.") else it
+            }.split("-")[0]
+            pkg {
                 appStore = false
-                dockName = project.name
-                setDockNameSameAsPackageName = false
-                signing {
-                    sign = false
-                }
-                iconFile.set(project.file("src/main/resources/icons/icon.icns"))
             }
+            dockName = project.name
+            setDockNameSameAsPackageName = false
+            signing {
+                sign = false
+            }
+            iconFile.set(project.file("src/main/resources/icons/icon.icns"))
         }
     }
-}
-
-composeCompiler {
-    featureFlags.add(ComposeFeatureFlag.OptimizeNonSkippingGroups)
-}
-
-val envVars = DotEnvBuilder.dotEnv {
-    addSystemEnv()
-    addFileIfExists("$rootDir/.env")
 }
 
 buildConfig {
@@ -139,10 +156,7 @@ buildConfig {
 }
 
 kotlin {
-    jvmToolchain {
-        languageVersion.set(JavaLanguageVersion.of(21))
-        vendor.set(JvmVendorSpec.JETBRAINS)
-    }
+    jvmToolchain(25)
 }
 
 val optName by lazy { project.name.replace(" ", "-").lowercase() }
@@ -178,7 +192,7 @@ tasks.register("packageLinuxInstallers") {
                 "--no-header-files",
                 "--no-man-pages",
                 "--compress",
-                "1",
+                "zip-6",
                 "--output",
                 File(portableDir, "jvm").absolutePath
             )
@@ -231,7 +245,7 @@ fun createNecessaryInstallerFiles() {
         [Desktop Entry]
         Name=${project.name}
         Comment=Your friendly neighborhood anime streaming service
-        Exec=bash -c "/opt/$optName/jvm/bin/java -Xmx1250M -Xms128M -jar /opt/$optName/$optName-all.jar"
+        Exec=bash -c "/opt/$optName/jvm/bin/java --enable-native-access=ALL-UNNAMED -Xmx1250M -Xms128M -jar /opt/$optName/$optName-all.jar"
         Icon=/opt/$optName/icon.png
         Terminal=false
         Type=Application
