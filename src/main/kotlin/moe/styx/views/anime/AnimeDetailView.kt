@@ -41,7 +41,7 @@ class AnimeDetailView(private val mediaID: String) : Screen {
         val showSelection = remember { mutableStateOf(false) }
 
         MainScaffold(title = mediaStorage.media.name, actions = {
-            OnlineUsersIcon { nav.pushMediaView(it, true) }
+            OnlineUsersIcon(sm) { nav.pushMediaView(it, true) }
             MediaPreferencesIconButton(mediaStorage.preferences, mediaStorage.media, sm)
             FavouriteIconButton(mediaStorage.media, sm, storage)
         }) {

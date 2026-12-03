@@ -96,7 +96,7 @@ class AnimeOverview() : Screen {
                 }
             }
 
-            OnlineUsersIcon { nav.pushMediaView(it, false) }
+            OnlineUsersIcon(sm) { nav.pushMediaView(it, false) }
             if (Main.wasLaunchedInDebug)
                 IconButton(onClick = { nav.push(FontSizeView()) }, content = { Icon(Icons.Filled.QuestionMark, null) })
             IconButtonWithTooltip(Icons.Filled.Refresh, "Reload") {
