@@ -4,6 +4,8 @@ import com.russhwolf.settings.get
 import io.github.xxfast.kstore.extensions.getOrEmpty
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import moe.styx.common.compose.extensions.findNext
 import moe.styx.common.compose.files.Storage
 import moe.styx.common.compose.files.getBlocking
@@ -16,11 +18,13 @@ import moe.styx.common.compose.utils.getExecutableFromPath
 import moe.styx.common.compose.viewmodels.MainDataViewModel
 import moe.styx.common.data.MediaEntry
 import moe.styx.common.extension.eqI
+import moe.styx.common.extension.formattedStrFile
 import moe.styx.common.isWindows
 import moe.styx.common.util.Log
 import moe.styx.common.util.launchThreaded
 import moe.styx.logic.Files
 import java.io.*
+import kotlin.time.Clock
 
 @Volatile
 var currentPlayer: MpvInstance? = null
@@ -58,7 +62,7 @@ fun launchMPV(entry: MediaEntry, mainDataViewModel: MainDataViewModel, append: B
                 } else {
                     saveWatchedProgress(MpvStatus.current, onClose)
                 }
-                MpvStatus.current = MpvStatus.current.copy(file = "", paused = true)
+                MpvStatus.current = MpvStatus.current.copy(file = "", paused = true, pausedForCache = false)
                 StyxGateway.updateActivity(null)
             }
         }
@@ -148,8 +152,30 @@ class MpvInstance {
         }
 
         val watched = runBlocking { Storage.stores.watchedStore.getOrEmpty() }.find { it.entryID eqI mediaEntry.GUID }
-        if (watched != null && watched.progress > 5)
-            commands.add("--start=${watched.progress - 5}")
+        val startOffset = if (watched != null && watched.progress > 5) watched.progress - 5 else 0L
+        if (startOffset > 0)
+            commands.add("--start=$startOffset")
+
+        val mpvLogFile = if (settings["enable-mpv-verbose-logs", false]) {
+            val time = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).formattedStrFile()
+            File(Files.getLogsDir(), "MPV - $time.log").also { file ->
+                commands.add("--log-file=${file.absolutePath}")
+                commands.add("--msg-level=cplayer=v,ffmpeg=v,demux=v,stream=v,vo=v,vd=v,ao=v,reload=debug")
+            }
+        } else null
+
+        val mpvMode = when {
+            !isWindows && tryFlatpak -> "flatpak"
+            systemMpv || !isWindows -> "system"
+            else -> "bundled"
+        }
+        Log.i("MPV") {
+            "Launching MPV (mode=$mpvMode, bundle=${settings["mpv-version", "None"]}, " +
+                "exe=${mpvExecutable.absolutePath}, entry=${mediaEntry.GUID}, " +
+                "source=${if (isDownloaded) "local" else "stream"}, vo=${pref.videoOutputDriver}, " +
+                "gpuApi=${pref.gpuAPI}, hwdec=${pref.hwDecoding}, profile=${pref.getPlatformProfile()}, " +
+                "start=${startOffset}s, verboseLog=${mpvLogFile?.name ?: "off"})"
+        }
 
         createScope().launch(Dispatchers.IO) {
             val startedProcess = try {
@@ -167,10 +193,10 @@ class MpvInstance {
             process = startedProcess
 
             launchThreaded {
-                printLogs(startedProcess.inputStream)
+                printLogs(startedProcess.inputStream, isError = false)
             }
             launchThreaded {
-                printLogs(startedProcess.errorStream)
+                printLogs(startedProcess.errorStream, isError = true)
             }
             val pollJob = launch(Dispatchers.IO) {
                 while (instanceJob.isActive && firstPrint)
@@ -182,6 +208,7 @@ class MpvInstance {
                         mpvSock.connect()
                         mpvSock.addListeners()
                         connected = true
+                        Log.i("MPV") { "Connected to MPV IPC socket." }
                     }.onFailure {
                         Log.e(exception = it) { "Could not connect to mpv socket!" }
                     }
@@ -200,6 +227,18 @@ class MpvInstance {
                 try {
                     val exitCode = startedProcess.waitFor()
                     pollJob.cancelAndJoin()
+                    val lastStatus = MpvStatus.current
+                    if (exitCode != 0) {
+                        Log.w("MPV") {
+                            "MPV process exited with code $exitCode " +
+                                "(file=${lastStatus.file}, pos=${lastStatus.seconds}s, pct=${lastStatus.percentage}%)"
+                        }
+                    } else {
+                        Log.i("MPV") {
+                            "MPV process exited normally " +
+                                "(code=0, file=${lastStatus.file}, pos=${lastStatus.seconds}s, pct=${lastStatus.percentage}%)"
+                        }
+                    }
                     onFinish(exitCode)
                 } finally {
                     mpvSock.closeAllTheThings()
@@ -274,17 +313,25 @@ class MpvInstance {
         return loaded
     }
 
-    private fun printLogs(stream: InputStream) {
+    private fun printLogs(stream: InputStream, isError: Boolean = false) {
         var output = ""
         val inputStream = BufferedReader(InputStreamReader(stream))
-        inputStream.use {
-            while (inputStream.readLine()?.also { output = it.trim() } != null) {
-                if (output.isBlank())
-                    continue
-                firstPrint = false
-                if (!output.startsWith("{") || !output.endsWith("}")) {
-                    if (!output.startsWith("AV") && !output.startsWith("(Paused)") && !output.startsWith("(...)"))
-                        Log.d { "[MPV] - ${output.split("?token")[0]}" }
+        runCatching {
+            inputStream.use {
+                while (inputStream.readLine()?.also { output = it.trim() } != null) {
+                    if (output.isBlank())
+                        continue
+                    firstPrint = false
+                    if (!output.startsWith("{") || !output.endsWith("}")) {
+                        if (!output.startsWith("AV") && !output.startsWith("(Paused)") && !output.startsWith("(...)")) {
+                            val sanitized = output.split("?token")[0]
+                            if (isError) {
+                                Log.w("MPV-Err") { sanitized }
+                            } else {
+                                Log.d { "[MPV] - $sanitized" }
+                            }
+                        }
+                    }
                 }
             }
         }

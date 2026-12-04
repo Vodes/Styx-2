@@ -39,7 +39,6 @@ import moe.styx.logic.Files
 import moe.styx.views.settings.sub.AppearanceSettings
 import moe.styx.views.settings.sub.DiscordSettings
 import java.awt.Desktop
-import java.io.File
 
 class SettingsTab : SimpleTab("Settings", Icons.Default.Settings) {
 
@@ -99,6 +98,7 @@ fun SettingsViewComponent() {
             }
             ExpandableSettings("System", vm.systemExpanded, { vm.systemExpanded = !vm.systemExpanded }, withContainer = false) {
                 var enableDebugLogs by remember { mutableStateOf(settings["enable-debug-logs", false]) }
+                var enableMpvVerboseLogs by remember { mutableStateOf(settings["enable-mpv-verbose-logs", false]) }
                 ServerSelection()
                 Toggles.ContainerSwitch(
                     "Enable Debug Logs",
@@ -109,8 +109,16 @@ fun SettingsViewComponent() {
                     settings["enable-debug-logs"] = it
                     Log.debugEnabled = it
                 }
+                Toggles.ContainerSwitch(
+                    "Enable Verbose MPV Logs",
+                    description = "Writes a separate verbose mpv log file to the Logs folder for diagnosing playback freezes or buffering issues.",
+                    value = enableMpvVerboseLogs
+                ) {
+                    enableMpvVerboseLogs = it
+                    settings["enable-mpv-verbose-logs"] = it
+                }
                 Button({
-                    val logFolder = File(Files.getAppDir(), "Logs")
+                    val logFolder = Files.getLogsDir()
                     if (!isWindows) {
                         openURI(logFolder.absolutePath)
                         return@Button

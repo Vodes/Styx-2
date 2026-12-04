@@ -1,5 +1,7 @@
 package moe.styx.logic.pipe
 
+import moe.styx.common.util.Log
+import moe.styx.common.util.launchThreaded
 import moe.styx.logic.Files
 import okhttp3.internal.closeQuietly
 import java.io.BufferedReader
@@ -27,10 +29,23 @@ class WinPipe(val path: String) : Pipe() {
         val started = ProcessBuilder(listOf(file.absolutePath, path))
             .redirectOutput(ProcessBuilder.Redirect.PIPE)
             .redirectInput(ProcessBuilder.Redirect.PIPE)
+            .redirectError(ProcessBuilder.Redirect.PIPE)
             .start()
         process = started
         reader = started.inputStream.bufferedReader()
         writer = started.outputStream.bufferedWriter()
+        launchThreaded {
+            runCatching {
+                started.errorStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        val trimmed = line.trim()
+                        if (trimmed.isNotBlank()) {
+                            Log.w("MPV-Bridge") { trimmed }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override val isConnected: Boolean

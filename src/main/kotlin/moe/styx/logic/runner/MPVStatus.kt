@@ -12,6 +12,7 @@ import moe.styx.common.data.MediaWatched
 import moe.styx.common.data.gateway.GatewayActivity
 import moe.styx.common.extension.currentUnixSeconds
 import moe.styx.common.extension.eqI
+import moe.styx.common.util.Log
 import moe.styx.common.util.launchThreaded
 import kotlin.math.roundToInt
 
@@ -23,7 +24,8 @@ data class MpvStatus(
     val playlistCurrent: Int,
     val playlistSize: Int,
     val eof: Boolean,
-    val timeRemaining: Float
+    val timeRemaining: Float,
+    val pausedForCache: Boolean = false
 ) {
     companion object {
         @Volatile
@@ -37,6 +39,7 @@ data class MpvStatus(
 
             val percent = dataMap["percent-pos"]?.toDoubleOrNull()?.roundToInt() ?: -1
             val eof = dataMap["eof-reached"]?.equals("yes") ?: false
+            val pausedForCache = dataMap["paused-for-cache"]?.equals("yes") ?: false
             val playlistCurrent = dataMap["playlist-current-pos"]?.toIntOrNull() ?: 0
             val playlistSize = dataMap["playlist-count"]?.toIntOrNull() ?: 1
 
@@ -59,12 +62,15 @@ data class MpvStatus(
                 playlistCurrent,
                 playlistSize,
                 eof,
-                dataMap["time-remaining"]?.toFloat() ?: 0F
+                dataMap["time-remaining"]?.toFloat() ?: 0F,
+                pausedForCache
             )
             if (new.isAvailable()) {
-                if (current.isAvailable() && !current.file.trim().equals(new.file.trim(), true)) {
-                    saveWatchedProgress(current) { currentPlayer?.onClose(it) }
+                val previous = current
+                if (previous.isAvailable() && !previous.file.trim().equals(new.file.trim(), true)) {
+                    saveWatchedProgress(previous) { currentPlayer?.onClose(it) }
                 }
+                logStateTransitions(previous, new)
                 current = new
             }
             StyxGateway.updateActivity(current.toGatewayActivity())
@@ -73,6 +79,54 @@ data class MpvStatus(
                 println(current).also { lastPrint = currentUnixSeconds() }
             if (shouldAutoplay && currentPlayer != null)
                 currentPlayer!!.attemptPlayNext()
+        }
+
+        private fun logStateTransitions(previous: MpvStatus, next: MpvStatus) {
+            val sameFile = previous.isAvailable() && previous.file.trim().equals(next.file.trim(), true)
+            if (sameFile) {
+                if (previous.paused != next.paused) {
+                    Log.i("MPV-State") {
+                        "pause ${previous.paused} -> ${next.paused} " +
+                            "(file=${next.file}, pos=${next.seconds}s, pct=${next.percentage}%, " +
+                            "eof=${next.eof}, pausedForCache=${next.pausedForCache})"
+                    }
+                }
+                if (previous.pausedForCache != next.pausedForCache) {
+                    if (next.pausedForCache) {
+                        Log.w("MPV-State") {
+                            "paused-for-cache=true (file=${next.file}, pos=${next.seconds}s, pct=${next.percentage}%)"
+                        }
+                    } else {
+                        Log.i("MPV-State") {
+                            "paused-for-cache=false (file=${next.file}, pos=${next.seconds}s, pct=${next.percentage}%)"
+                        }
+                    }
+                }
+                if (!previous.eof && next.eof) {
+                    if (next.percentage in 0..94) {
+                        Log.w("MPV-State") {
+                            "Premature eof-reached=true (file=${next.file}, pos=${next.seconds}s, " +
+                                "pct=${next.percentage}%, remaining=${next.timeRemaining.roundToInt()}s, paused=${next.paused})"
+                        }
+                    } else {
+                        Log.i("MPV-State") {
+                            "eof-reached=true (file=${next.file}, pos=${next.seconds}s, pct=${next.percentage}%)"
+                        }
+                    }
+                }
+            } else {
+                if (next.pausedForCache) {
+                    Log.w("MPV-State") {
+                        "paused-for-cache=true (file=${next.file}, pos=${next.seconds}s, pct=${next.percentage}%)"
+                    }
+                }
+                if (next.eof && next.percentage in 0..94) {
+                    Log.w("MPV-State") {
+                        "Premature eof-reached=true (file=${next.file}, pos=${next.seconds}s, " +
+                            "pct=${next.percentage}%, remaining=${next.timeRemaining.roundToInt()}s, paused=${next.paused})"
+                    }
+                }
+            }
         }
     }
 

@@ -28,7 +28,8 @@ class MPVSocket {
         5 to "eof-reached",
         6 to "time-remaining",
         7 to "playlist-current-pos",
-        8 to "playlist-count"
+        8 to "playlist-count",
+        9 to "paused-for-cache"
     )
     val rawDataMap = ConcurrentHashMap<String, String>()
 
@@ -80,6 +81,9 @@ class MPVSocket {
             }
         }
         commandResponseQueue.remove(effectiveRequestId, deferred)
+        if (result == null) {
+            Log.w("MPV-IPC") { "Timed out waiting for response to command '$command' (request_id=$effectiveRequestId)" }
+        }
         return result ?: false
     }
 
@@ -105,14 +109,45 @@ class MPVSocket {
                         rawDataMap.remove(propName)
                     }
                     dirty.set(true)
+                } else if (currentLine.contains("\"event\"", ignoreCase = false)) {
+                    val parsed = runCatching { json.decodeFromString<MPVEvent>(currentLine) }.getOrNull()
+                    if (parsed != null) {
+                        logLifecycleEvent(parsed)
+                    }
                 }
                 if (currentLine.contains("request_id") && currentLine.contains("error")) {
                     val parsed = runCatching { json.decodeFromString<MPVResponse>(currentLine) }.getOrNull() ?: continue
                     commandResponseQueue.remove(parsed.requestID)?.complete(parsed.isOK())
                 }
             }
+            Log.d("MPV-IPC") { "IPC listener loop ended (connected=${sysSocket.isConnected}, closed=${sysSocket.isClosed})" }
+        } catch (e: Exception) {
+            if (!sysSocket.isClosed) {
+                Log.w("MPV-IPC", e) { "IPC listener read failed" }
+            }
         } finally {
             failPendingCommands()
+        }
+    }
+
+    private fun logLifecycleEvent(event: MPVEvent) {
+        when (event.event) {
+            "end-file" -> {
+                val details = buildList {
+                    if (!event.reason.isNullOrBlank()) add("reason=${event.reason}")
+                    if (!event.fileError.isNullOrBlank()) add("error=${event.fileError}")
+                }.joinToString(", ")
+                val suffix = if (details.isNotEmpty()) " ($details)" else ""
+                if (event.reason == "error" || !event.fileError.isNullOrBlank()) {
+                    Log.w("MPV-IPC") { "Event: end-file$suffix" }
+                } else {
+                    Log.i("MPV-IPC") { "Event: end-file$suffix" }
+                }
+            }
+
+            "start-file", "file-loaded", "playback-restart" -> {
+                Log.d("MPV-IPC") { "Event: ${event.event}" }
+            }
         }
     }
 
@@ -133,7 +168,14 @@ class MPVSocket {
 }
 
 @Serializable
-data class MPVEvent(val event: String, val id: Int? = null, val name: String? = null, val data: String? = null)
+data class MPVEvent(
+    val event: String,
+    val id: Int? = null,
+    val name: String? = null,
+    val data: String? = null,
+    val reason: String? = null,
+    @SerialName("file_error") val fileError: String? = null
+)
 
 @Serializable
 data class MPVResponse(@SerialName("request_id") val requestID: Int, val error: String) {

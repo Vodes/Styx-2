@@ -75,10 +75,9 @@ object Main {
 
     fun setupLogFile() {
         val time = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).formattedStrFile()
-        val dir = File(Files.getAppDir(), "Logs")
-        dir.mkdirs()
+        val dir = Files.getLogsDir()
         val file = File(dir, "Log - $time.txt")
-        val stream = PrintStream(file.outputStream())
+        val stream = PrintStream(file.outputStream(), true)
         System.setOut(stream)
         System.setErr(stream)
         if (settings["enable-debug-logs", false])

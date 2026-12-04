@@ -51,6 +51,8 @@ object Files {
 
     fun getAppDir(): File = cachedAppDir
 
+    fun getLogsDir(): File = File(cachedAppDir, "Logs").also { it.mkdirs() }
+
     fun getMpvDir(): File = cachedMpvDir
 
     fun getMpvConfDir(): File = cachedMpvConfDir
@@ -62,7 +64,7 @@ object Files {
         }
         val logsDir = File(cachedAppDir, "Logs")
         if (logsDir.exists()) {
-            val files = logsDir.walkTopDown().sorted().filter { it.isFile }.toList()
+            val files = logsDir.walkTopDown().filter { it.isFile }.sortedBy { it.lastModified() }.toList()
             if (files.size > 25) {
                 files.take(files.size - 10).forEach {
                     runCatching { it.delete() }
