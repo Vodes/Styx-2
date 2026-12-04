@@ -23,7 +23,7 @@ ktlint {
 }
 
 group = "moe.styx"
-version = "0.2.3"
+version = "0.2.4-beta1"
 
 // Necessary to have working Windows installers for rc/beta/etc versions.
 // Count up by one for every release until a new PATCH version bump.
