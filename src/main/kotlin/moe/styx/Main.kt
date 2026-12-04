@@ -24,7 +24,6 @@ import com.dokar.sonner.ToastWidthPolicy
 import com.dokar.sonner.Toaster
 import com.dokar.sonner.rememberToasterState
 import com.russhwolf.settings.get
-import com.russhwolf.settings.set
 import dev.nucleusframework.aot.runtime.AotRuntime
 import dev.nucleusframework.application.aotTraining
 import dev.nucleusframework.application.nucleusApplication
@@ -35,10 +34,7 @@ import dev.nucleusframework.window.WindowBackground
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
 import dev.nucleusframework.window.material.MaterialTitleBar
 import io.kamel.image.config.LocalKamelConfig
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.debounce
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import moe.styx.Styx_2.BuildConfig
@@ -61,6 +57,7 @@ import moe.styx.common.util.Log
 import moe.styx.common.util.launchGlobal
 import moe.styx.logic.DiscordRPC
 import moe.styx.logic.Files
+import moe.styx.logic.WindowStatePersistence
 import moe.styx.views.anime.AnimeOverview
 import moe.styx.views.other.AotTrainingView
 import org.jetbrains.skia.Image
@@ -73,10 +70,6 @@ object Main {
     var themeMode: MutableState<String> = mutableStateOf("System")
     var useMonoFont: MutableState<Boolean> = mutableStateOf(false)
     var densityScale: MutableState<Float> = mutableStateOf(1f)
-
-    private val _windowSizeFlow = MutableStateFlow<IntSize?>(null)
-    val windowSizeFlow: MutableStateFlow<IntSize?>
-        get() = _windowSizeFlow
 
     var wasLaunchedInDebug = false
 
@@ -95,7 +88,6 @@ object Main {
 
 private val defaultToastWidthPolicy = ToastWidthPolicy(0.dp, 450.dp)
 
-@OptIn(FlowPreview::class)
 fun main(args: Array<String>) {
     val isAotTraining = AotRuntime.isTraining()
     if (!isAotTraining && !args.contains("-debug") && System.getenv("STYX_DEBUG").isNullOrBlank())
@@ -142,14 +134,17 @@ fun main(args: Array<String>) {
         else -> "System"
     }
     Main.densityScale.value = settings["density-scale", 1f]
-    val initialWindowWidth = settings["last_window_width", 800].dp
-    val initialWindowHeight = settings["last_window_height", 750].dp
+    val initialWindowState = WindowStatePersistence.load(isAotTraining)
 
     nucleusApplication(args) {
         aotTraining(duration = 15.seconds)
 
         val popCalled = remember { mutableStateOf(false) }
-        val windowState = rememberWindowState(width = initialWindowWidth, height = initialWindowHeight)
+        val windowState = rememberWindowState(
+            placement = initialWindowState.placement,
+            width = initialWindowState.width,
+            height = initialWindowState.height
+        )
         val systemIsDark = isSystemInDarkMode()
         val themeMode by Main.themeMode
         val darkMode = when (themeMode.lowercase()) {
@@ -170,7 +165,10 @@ fun main(args: Array<String>) {
             shapes = AppShapes
         ) {
             MaterialDecoratedWindow(
-                onCloseRequest = { onClose() },
+                onCloseRequest = {
+                    if (!isAotTraining) WindowStatePersistence.save(windowState)
+                    onClose()
+                },
                 title = windowTitle,
                 state = windowState,
                 icon = windowIcon,
@@ -200,13 +198,8 @@ fun main(args: Array<String>) {
                     Log.i { "Starting ${BuildConfig.APP_NAME} v${BuildConfig.APP_VERSION}" }
                 }
                 if (!isAotTraining) {
-                    LaunchedEffect(Unit) {
-                        Main.windowSizeFlow.debounce(500L).collect { size ->
-                            if (size != null) {
-                                settings["last_window_width"] = size.width
-                                settings["last_window_height"] = size.height
-                            }
-                        }
+                    LaunchedEffect(windowState) {
+                        WindowStatePersistence.observe(windowState)
                     }
                 }
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -214,11 +207,6 @@ fun main(args: Array<String>) {
                     val densityScale by Main.densityScale
                     val scaledDensity = remember(currentDensity.density, densityScale) {
                         Density(currentDensity.density * densityScale)
-                    }
-                    LaunchedEffect(windowState.size) {
-                        with(currentDensity) {
-                            Main.windowSizeFlow.emit(IntSize(windowState.size.width.roundToPx(), windowState.size.height.roundToPx()))
-                        }
                     }
                     CompositionLocalProvider(LocalDensity provides scaledDensity) {
                         val monoFont by Main.useMonoFont
